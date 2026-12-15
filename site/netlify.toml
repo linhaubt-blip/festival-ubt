@@ -1,0 +1,5 @@
+# Netlify: o site é estático, sem compilação.
+[build]
+  base = "site"
+  publish = "."
+  command = ""

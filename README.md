@@ -37,7 +37,7 @@ site/config.js        endereço e chave pública do Supabase
 ### 2. Hospedagem do site (Netlify, grátis)
 
 1. Em [netlify.com](https://www.netlify.com), entre com o GitHub e escolha **Add new site > Import from Git** > repositório `festival-ubt`.
-2. **Base directory**: `site`. **Build command**: deixe vazio. **Publish directory**: `site`.
+2. **Base directory**: `site`. Build command e publish directory já vêm do arquivo `site/netlify.toml`.
 3. A cada alteração no GitHub, o Netlify publica sozinho.
 
 O GitHub Pages grátis só funciona com repositório público; por isso o Netlify.
