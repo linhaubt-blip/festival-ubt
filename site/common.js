@@ -57,6 +57,9 @@ function msgErro(e) {
   if (/User already registered/i.test(m)) return 'Este e-mail já tem cadastro. Use "Entrar".';
   if (/Password should be at least/i.test(m)) return 'A senha precisa ter pelo menos 6 caracteres.';
   if (/Email not confirmed/i.test(m)) return 'Confirme seu e-mail pelo link que enviamos antes de entrar.';
+  if (/email rate limit/i.test(m)) return 'Muitos cadastros seguidos. Espere alguns minutos e tente de novo, ou procure a recepção.';
+  if (/rate limit|too many requests/i.test(m)) return 'Muitas tentativas seguidas. Espere um minuto e tente de novo.';
+  if (/Email address .* is invalid|invalid email/i.test(m)) return 'E-mail inválido. Confira se digitou certo.';
   if (/Failed to fetch|NetworkError/i.test(m)) return 'Sem conexão. Tente de novo em instantes.';
   return m;
 }
