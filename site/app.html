@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lançar pontuação · Festival UBT</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topo"><img src="logo.svg" alt="UBT"><span class="titulo" id="ola"></span><button id="sair">Sair</button></header>
+<main>
+  <div id="aviso" class="aviso" hidden></div>
+
+  <!-- Lançar -->
+  <section id="tela-lancar">
+    <div class="cartao">
+      <h2>Lançar boulder</h2>
+      <form id="f-busca">
+        <label for="codigo">Código do adesivo</label>
+        <input id="codigo" class="codigo" autocomplete="off" autocapitalize="characters" placeholder="B-472" required>
+        <button type="submit">Buscar</button>
+      </form>
+    </div>
+
+    <div id="confirmar" class="cartao" hidden>
+      <h3 id="b-titulo"></h3>
+      <p id="b-info" class="muted"></p>
+      <div id="b-ja" class="aviso info" hidden>Você já lançou este boulder. Salvar vai substituir o resultado anterior.</div>
+      <form id="f-lancar">
+        <div class="opcoes">
+          <label class="opcao"><input type="radio" name="res" value="top1" required> TOP na 1ª tentativa</label>
+          <label class="opcao"><input type="radio" name="res" value="top2"> TOP na 2ª tentativa</label>
+          <label class="opcao"><input type="radio" name="res" value="parcial"> Sem TOP</label>
+        </div>
+        <div id="agarras-box" hidden>
+          <label for="agarras">Quantas agarras alcançou? (melhor das 2 tentativas)</label>
+          <input id="agarras" type="number" inputmode="numeric" min="0">
+        </div>
+        <p id="previa" class="muted"></p>
+        <button type="submit">Salvar</button>
+        <button type="button" class="secundario" id="cancelar">Cancelar</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- Minhas pontuações -->
+  <section id="tela-minhas" hidden>
+    <div class="cartao">
+      <div class="total"><span>Total</span><strong id="m-total">0,00</strong></div>
+      <p class="muted" id="m-pos"></p>
+    </div>
+    <div id="m-prazo" class="aviso info" hidden></div>
+    <div class="cartao"><table>
+      <thead><tr><th>Boulder</th><th>Resultado</th><th class="num">Pontos</th><th></th></tr></thead>
+      <tbody id="m-lista"></tbody>
+    </table></div>
+  </section>
+
+  <!-- Equipe e cadastro -->
+  <section id="tela-perfil" hidden>
+    <div class="cartao">
+      <h2>Equipe</h2>
+      <div id="eq-atual"></div>
+      <div id="eq-sem">
+        <p class="muted">Equipes têm até 5 pessoas da mesma unidade. Quem cria recebe um código para passar aos colegas.</p>
+        <form id="f-eq-entrar"><label for="eq-codigo">Entrar com código</label><input id="eq-codigo" autocomplete="off" required><button type="submit">Entrar na equipe</button></form>
+        <form id="f-eq-criar"><label for="eq-nome">Ou criar uma equipe</label><input id="eq-nome" required minlength="2"><button type="submit" class="secundario">Criar equipe</button></form>
+      </div>
+    </div>
+    <div class="cartao">
+      <h2>Cadastro</h2>
+      <div id="perfil-info"></div>
+      <a class="botao secundario" href="ranking.html">Ver ranking</a>
+    </div>
+  </section>
+</main>
+<nav class="inferior">
+  <button data-tela="lancar" class="ativa">Lançar</button>
+  <button data-tela="minhas">Minhas pontuações</button>
+  <button data-tela="perfil">Equipe e cadastro</button>
+</nav>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="common.js"></script>
+<script>
+const avisoEl = $('#aviso');
+let perfil, boulderAtual;
+
+function tela(nome) {
+  $all('main > section').forEach(s => s.hidden = s.id !== 'tela-' + nome);
+  $all('nav.inferior button').forEach(b => b.classList.toggle('ativa', b.dataset.tela === nome));
+  aviso(avisoEl, '');
+  if (nome === 'minhas') carregarMinhas();
+  if (nome === 'perfil') carregarPerfil();
+}
+$all('nav.inferior button').forEach(b => b.addEventListener('click', () => tela(b.dataset.tela)));
+$('#sair').addEventListener('click', sair);
+
+function calcular(res, agarras) {
+  const b = boulderAtual; if (!b || !res) return null;
+  const top = Number(b.pontos_top);
+  if (res === 'top1') return top * 1.1;
+  if (res === 'top2') return top - 1;
+  if (agarras === '' || agarras == null) return null;
+  return Number(agarras) * top / b.movimentos;
+}
+function atualizarPrevia() {
+  const res = $('input[name=res]:checked')?.value;
+  $('#agarras-box').hidden = res !== 'parcial';
+  $('#agarras').required = res === 'parcial';
+  const p = calcular(res, $('#agarras').value);
+  $('#previa').textContent = p == null ? '' : `Você vai somar ${pts(p)} pontos neste boulder.`;
+}
+$('#f-lancar').addEventListener('change', atualizarPrevia);
+$('#agarras').addEventListener('input', atualizarPrevia);
+
+$('#codigo').addEventListener('input', e => {
+  // aceita "b472" e transforma em "B-472"
+  let v = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (v.length > 1) v = v[0] + '-' + v.slice(1);
+  e.target.value = v.slice(0, 5);
+});
+
+$('#f-busca').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  aviso(avisoEl, '');
+  const { data, error } = await sb.rpc('buscar_boulder', { p_codigo: $('#codigo').value });
+  if (error) return aviso(avisoEl, msgErro(error));
+  abrirBoulder(data[0]);
+});
+
+function abrirBoulder(b) {
+  boulderAtual = b;
+  $('#b-titulo').innerHTML = `${esc(b.codigo)} · ${corChip(b.cor)}`;
+  $('#b-info').textContent = `${TIPOS[b.tipo]} · ${b.movimentos} movimentos · TOP vale ${pts(b.pontos_top)} pontos`;
+  $('#b-ja').hidden = !b.ja_lancado;
+  $('#f-lancar').reset();
+  if (b.ja_lancado) {
+    $(`input[name=res][value=${b.resultado}]`).checked = true;
+    if (b.agarras != null) $('#agarras').value = b.agarras;
+  }
+  $('#agarras').max = b.movimentos - 1;
+  atualizarPrevia();
+  $('#confirmar').hidden = false;
+  $('#confirmar').scrollIntoView({ behavior: 'smooth' });
+}
+
+$('#cancelar').addEventListener('click', () => { $('#confirmar').hidden = true; boulderAtual = null; });
+
+$('#f-lancar').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const btn = $('button[type=submit]', ev.target); btn.disabled = true;
+  const res = $('input[name=res]:checked').value;
+  const { data, error } = await sb.rpc('lancar', {
+    p_codigo: boulderAtual.codigo, p_resultado: res,
+    p_agarras: res === 'parcial' ? Number($('#agarras').value) : null,
+  });
+  btn.disabled = false;
+  if (error) return aviso(avisoEl, msgErro(error));
+  aviso(avisoEl, `${boulderAtual.codigo} salvo: ${RESULTADOS[res]}, ${pts(data.pontos)} pontos.`, 'ok');
+  $('#confirmar').hidden = true; $('#codigo').value = ''; boulderAtual = null;
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+});
+
+async function carregarMinhas() {
+  const { data: lanc, error } = await sb.from('lancamentos')
+    .select('id, resultado, agarras, pontos, atualizado_em, boulders(codigo, cor, tipo, movimentos)')
+    .eq('escalador_id', perfil.id).order('atualizado_em', { ascending: false });
+  if (error) return aviso(avisoEl, msgErro(error));
+  const total = lanc.filter(l => ['semente', 'broto'].includes(perfil.categoria) || l.boulders.tipo !== 'kids')
+    .reduce((s, l) => s + Number(l.pontos), 0);
+  $('#m-total').textContent = pts(total);
+  $('#m-lista').innerHTML = lanc.length ? lanc.map(l => `
+    <tr>
+      <td>${esc(l.boulders.codigo)}<br><span class="muted">${corChip(l.boulders.cor)}</span></td>
+      <td>${RESULTADOS[l.resultado]}${l.resultado === 'parcial' ? `<br><span class="muted">${l.agarras} de ${l.boulders.movimentos} agarras</span>` : ''}</td>
+      <td class="num">${pts(l.pontos)}</td>
+      <td><button class="pequeno secundario" data-editar="${esc(l.boulders.codigo)}">Editar</button>
+          <button class="pequeno secundario" data-apagar="${l.id}" data-cod="${esc(l.boulders.codigo)}">Apagar</button></td>
+    </tr>`).join('') : '<tr><td colspan="4" class="muted">Nenhum boulder lançado ainda.</td></tr>';
+
+  // posição no ranking da categoria
+  const { data: rk } = await sb.from('ranking_individual')
+    .select('id, pontos, tops_1a, tops, movimentos_sem_top')
+    .eq('unidade_id', perfil.unidade_id).eq('ranking', perfil.categoria);
+  if (rk) {
+    const eu = posicoes(ordenarRanking(rk.map(r => ({ ...r, pontos: Number(r.pontos) })))).find(r => r.id === perfil.id);
+    $('#m-pos').textContent = eu ? `${eu.pos}º lugar de ${rk.length} em ${CATEGORIAS[perfil.categoria]}` : '';
+  }
+
+  // prazo
+  const { data: et } = await sb.from('etapas').select('*').eq('unidade_id', perfil.unidade_id).order('inicio', { ascending: false }).limit(1);
+  const e = et?.[0];
+  if (e) {
+    const limite = new Date(new Date(e.fim).getTime() + 15 * 60000);
+    $('#m-prazo').hidden = false;
+    $('#m-prazo').textContent = new Date() < limite
+      ? `Você pode corrigir seus lançamentos até ${limite.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}.`
+      : 'O prazo de correção terminou. Para alterar algo, procure a recepção.';
+  }
+}
+
+$('#m-lista').addEventListener('click', async ev => {
+  const ed = ev.target.dataset.editar, ap = ev.target.dataset.apagar;
+  if (ed) {
+    tela('lancar');
+    $('#codigo').value = ed;
+    $('#f-busca').requestSubmit();
+  }
+  if (ap) {
+    if (!confirm(`Apagar o lançamento do boulder ${ev.target.dataset.cod}?`)) return;
+    const { error } = await sb.rpc('apagar_lancamento', { p_id: Number(ap) });
+    if (error) return aviso(avisoEl, msgErro(error));
+    carregarMinhas();
+  }
+});
+
+async function carregarPerfil() {
+  perfil = await meuPerfil();
+  const { data: un } = await sb.from('unidades').select('nome').eq('id', perfil.unidade_id).single();
+  $('#perfil-info').innerHTML = `
+    <p><strong>${esc(perfil.nome)}</strong></p>
+    <p class="muted">${esc(un.nome)} · ${CATEGORIAS[perfil.categoria]}${perfil.categoria_adulta ? ' + ' + CATEGORIAS[perfil.categoria_adulta] : ''}</p>
+    <p class="muted">Para mudar unidade ou categoria, procure a recepção.</p>`;
+  if (perfil.equipe_id) {
+    const { data: eq } = await sb.from('equipes').select('*').eq('id', perfil.equipe_id).single();
+    $('#eq-atual').innerHTML = `<p><strong>${esc(eq.nome)}</strong></p>
+      <p class="muted">Código para convidar colegas: <strong style="color:var(--laranja);font-size:22px">${esc(eq.codigo)}</strong></p>
+      <button class="secundario" id="eq-sair">Sair da equipe</button>`;
+    $('#eq-sair').onclick = async () => {
+      if (!confirm('Sair da equipe?')) return;
+      const { error } = await sb.rpc('sair_equipe'); if (error) return aviso(avisoEl, msgErro(error));
+      carregarPerfil();
+    };
+    $('#eq-sem').hidden = true;
+  } else { $('#eq-atual').innerHTML = ''; $('#eq-sem').hidden = false; }
+}
+$('#f-eq-entrar').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const { error } = await sb.rpc('entrar_equipe', { p_codigo: $('#eq-codigo').value });
+  if (error) return aviso(avisoEl, msgErro(error));
+  carregarPerfil();
+});
+$('#f-eq-criar').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const { error } = await sb.rpc('criar_equipe', { p_nome: $('#eq-nome').value });
+  if (error) return aviso(avisoEl, msgErro(error));
+  carregarPerfil();
+});
+
+(async () => {
+  if (!(await usuarioAtual())) return location.href = 'index.html';
+  perfil = await meuPerfil();
+  if (!perfil) return location.href = 'index.html';
+  $('#ola').textContent = perfil.nome.split(' ')[0];
+})();
+</script>
+</body>
+</html>

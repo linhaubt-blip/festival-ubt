@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ranking · Festival UBT</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topo"><img src="logo.svg" alt="UBT"><span class="titulo">Ranking</span><a href="index.html" id="link-app">Lançar</a></header>
+<main class="largo">
+  <div class="abas" id="unidades"></div>
+  <div class="abas" id="categorias"></div>
+  <p class="muted" id="atualizado"></p>
+  <div class="cartao"><table>
+    <thead id="cab"></thead>
+    <tbody id="lista"></tbody>
+  </table></div>
+  <p class="muted nao-imprimir">Atualiza sozinho a cada 30 segundos. Para TV, adicione <code>?tv=1</code> ao endereço.</p>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="common.js"></script>
+<script>
+const qs = new URLSearchParams(location.search);
+if (qs.get('tv')) document.body.classList.add('tv');
+let unidade = qs.get('unidade'), aba = qs.get('categoria') || 'comecei_ontem', euId = null;
+const ABAS = { ...CATEGORIAS, equipes: 'Equipes' };
+
+function desenharAbas(unidades) {
+  $('#unidades').innerHTML = unidades.map(u => `<button data-u="${u.id}" class="${u.id === unidade ? 'ativa' : ''}">${esc(u.nome)}</button>`).join('');
+  $('#categorias').innerHTML = Object.entries(ABAS).map(([k, v]) => `<button data-c="${k}" class="${k === aba ? 'ativa' : ''}">${v}</button>`).join('');
+}
+document.addEventListener('click', ev => {
+  const u = ev.target.dataset.u, c = ev.target.dataset.c;
+  if (!u && !c) return;
+  if (u) unidade = u; if (c) aba = c;
+  history.replaceState(null, '', `?unidade=${unidade}&categoria=${aba}${qs.get('tv') ? '&tv=1' : ''}`);
+  iniciar();
+});
+
+async function carregar() {
+  if (aba === 'equipes') {
+    const { data, error } = await sb.from('ranking_equipes').select('*').eq('unidade_id', unidade);
+    if (error) return;
+    const linhas = data.map(r => ({ ...r, pontos: Number(r.pontos) })).filter(r => r.integrantes > 0).sort((a, b) => b.pontos - a.pontos);
+    $('#cab').innerHTML = '<tr><th class="num">#</th><th>Equipe</th><th class="num">Integrantes</th><th class="num">Pontos</th></tr>';
+    $('#lista').innerHTML = linhas.map((r, i) => `<tr><td class="num">${i + 1}</td><td>${esc(r.nome)}</td><td class="num">${r.integrantes}</td><td class="num">${pts(r.pontos)}</td></tr>`).join('')
+      || '<tr><td colspan="4" class="muted">Nenhuma equipe ainda.</td></tr>';
+  } else {
+    const { data, error } = await sb.from('ranking_individual')
+      .select('id, nome, pontos, tops_1a, tops, movimentos_sem_top').eq('unidade_id', unidade).eq('ranking', aba);
+    if (error) return;
+    const linhas = posicoes(ordenarRanking(data.map(r => ({ ...r, pontos: Number(r.pontos) }))));
+    $('#cab').innerHTML = '<tr><th class="num">#</th><th>Nome</th><th class="num">TOPs 1ª</th><th class="num">TOPs</th><th class="num">Pontos</th></tr>';
+    $('#lista').innerHTML = linhas.map(r => `<tr class="${r.id === euId ? 'eu' : ''}"><td class="num">${r.pos}</td><td>${esc(r.nome)}</td><td class="num">${r.tops_1a}</td><td class="num">${r.tops}</td><td class="num">${pts(r.pontos)}</td></tr>`).join('')
+      || '<tr><td colspan="5" class="muted">Ninguém nesta categoria ainda.</td></tr>';
+  }
+  $('#atualizado').textContent = 'Atualizado às ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+let timer, unidadesCache;
+async function iniciar() {
+  desenharAbas(unidadesCache);
+  clearInterval(timer);
+  await carregar();
+  // um pequeno sorteio no intervalo evita que todos os celulares consultem no mesmo segundo
+  timer = setInterval(carregar, 30000 + Math.random() * 5000);
+}
+
+(async () => {
+  const u = await usuarioAtual();
+  if (u) {
+    const p = await meuPerfil();
+    if (p) { euId = p.id; unidade = unidade || p.unidade_id; if (!qs.get('categoria')) aba = p.categoria; $('#link-app').href = 'app.html'; }
+  }
+  const { data } = await sb.from('unidades').select('*').order('nome');
+  unidadesCache = data;
+  unidade = unidade || data[0].id;
+  iniciar();
+})();
+</script>
+</body>
+</html>

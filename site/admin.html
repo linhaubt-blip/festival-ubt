@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Administração · Festival UBT</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<style>
+  .grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; align-items: end; }
+  .grade label { margin-top: 0; } .grade button { margin-top: 0; }
+  td input, td select { font-size: 16px; padding: 6px; }
+  .etiquetas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .etiqueta { border: 2px dashed #888; border-radius: 8px; padding: 14px; text-align: center; page-break-inside: avoid; }
+  .etiqueta b { display: block; font-size: 46px; letter-spacing: 3px; }
+  @media print { .etiqueta { border-color: #000; color: #000; } main > section:not(#imprimir) { display: none !important; } #imprimir { display: block !important; } }
+</style>
+</head>
+<body>
+<header class="topo"><img src="logo.svg" alt="UBT"><span class="titulo">Administração</span><select id="unidade" style="width:auto;font-size:16px;padding:6px"></select><button id="sair">Sair</button></header>
+<main class="largo">
+  <div id="aviso" class="aviso" hidden></div>
+
+  <section id="login" class="cartao" hidden style="max-width:420px;margin:auto">
+    <h1>Entrar</h1>
+    <form id="f-login">
+      <label>E-mail</label><input id="l-email" type="email" required>
+      <label>Senha</label><input id="l-senha" type="password" required>
+      <button type="submit">Entrar</button>
+    </form>
+  </section>
+
+  <div id="painel" hidden>
+    <div class="abas" id="abas">
+      <button data-a="etapas" class="ativa">Etapas</button>
+      <button data-a="boulders">Boulders</button>
+      <button data-a="escaladores">Escaladores</button>
+      <button data-a="suspeitos">Conferência</button>
+      <button data-a="exportar">Exportar</button>
+    </div>
+
+    <!-- ETAPAS -->
+    <section data-sec="etapas" class="cartao">
+      <h2>Etapas</h2>
+      <p class="muted">Os escaladores só conseguem lançar e corrigir entre o início e 15 minutos depois do fim de uma etapa.</p>
+      <form id="f-etapa" class="grade">
+        <div><label>Nome</label><input id="et-nome" required placeholder="Festival - sábado manhã"></div>
+        <div><label>Início</label><input id="et-ini" type="datetime-local" required></div>
+        <div><label>Fim</label><input id="et-fim" type="datetime-local" required></div>
+        <div><button type="submit">Adicionar</button></div>
+      </form>
+      <table><thead><tr><th>Nome</th><th>Início</th><th>Fim</th><th>Situação</th><th></th></tr></thead><tbody id="et-lista"></tbody></table>
+    </section>
+
+    <!-- BOULDERS -->
+    <section data-sec="boulders" class="cartao" hidden>
+      <h2>Boulders</h2>
+      <form id="f-boulder" class="grade">
+        <div><label>Tipo</label><select id="b-tipo"></select></div>
+        <div><label>Cor</label><select id="b-cor"></select></div>
+        <div><label>Pontos do TOP</label><input id="b-pts" type="number" step="0.01" min="1" required></div>
+        <div><label>Movimentos</label><input id="b-movs" type="number" min="1" required></div>
+        <div><label>Liberado a partir de (opcional)</label><input id="b-desde" type="datetime-local"></div>
+        <div><label>Quantos iguais</label><input id="b-qtd" type="number" min="1" max="50" value="1"></div>
+        <div><button type="submit">Cadastrar</button></div>
+      </form>
+      <p class="muted">O código é gerado sozinho. Pontos do TOP vêm da cor; nos desafios, ajuste se precisar.</p>
+      <button class="secundario" id="b-imprimir" style="width:auto">Imprimir adesivos com os códigos</button>
+      <table><thead><tr><th>Código</th><th>Tipo</th><th>Cor</th><th class="num">TOP</th><th class="num">Movs</th><th class="num">Lançamentos</th><th>Ativo</th><th></th></tr></thead><tbody id="b-lista"></tbody></table>
+    </section>
+
+    <!-- ESCALADORES -->
+    <section data-sec="escaladores" class="cartao" hidden>
+      <h2>Escaladores</h2>
+      <input id="es-busca" placeholder="Buscar por nome ou e-mail do ranking semanal">
+      <table><thead><tr><th>Nome</th><th>Categoria</th><th>Sexo</th><th class="num">Lançamentos</th><th></th></tr></thead><tbody id="es-lista"></tbody></table>
+      <div id="es-detalhe" hidden>
+        <h3 id="es-nome"></h3>
+        <div class="grade">
+          <div><label>Categoria</label><select id="es-cat"></select></div>
+          <div><label>Ranking adulto (Kids)</label><select id="es-cat-ad"></select></div>
+          <div><label>Unidade</label><select id="es-un"></select></div>
+          <div><button id="es-salvar">Salvar cadastro</button></div>
+        </div>
+        <h3>Lançamentos</h3>
+        <table><thead><tr><th>Boulder</th><th>Resultado</th><th class="num">Agarras</th><th class="num">Pontos</th><th></th></tr></thead><tbody id="es-lanc"></tbody></table>
+        <form id="f-es-add" class="grade" style="margin-top:10px">
+          <div><label>Incluir boulder (código)</label><input id="es-add-cod" required></div>
+          <div><label>Resultado</label><select id="es-add-res"><option value="top1">TOP na 1ª</option><option value="top2">TOP na 2ª</option><option value="parcial">Sem TOP</option></select></div>
+          <div><label>Agarras (sem TOP)</label><input id="es-add-ag" type="number" min="0"></div>
+          <div><button type="submit">Incluir</button></div>
+        </form>
+        <h3>Histórico de alterações</h3>
+        <table><thead><tr><th>Quando</th><th>Ação</th><th>Antes</th><th>Depois</th><th>Por</th></tr></thead><tbody id="es-hist"></tbody></table>
+      </div>
+    </section>
+
+    <!-- SUSPEITOS -->
+    <section data-sec="suspeitos" class="cartao" hidden>
+      <h2>Lançamentos para conferir</h2>
+      <p class="muted">Aparece aqui quem lançou mais de 15 boulders por hora, quem tem 80% ou mais de TOPs na 1ª (com pelo menos 8) ou quem corrigiu 10 vezes ou mais.</p>
+      <table><thead><tr><th>Nome</th><th>Categoria</th><th class="num">Lançamentos</th><th class="num">TOPs 1ª</th><th class="num">Por hora</th><th class="num">Correções</th></tr></thead><tbody id="su-lista"></tbody></table>
+    </section>
+
+    <!-- EXPORTAR -->
+    <section data-sec="exportar" class="cartao" hidden>
+      <h2>Exportar</h2>
+      <p class="muted">Arquivos CSV que abrem no Google Sheets ou Excel.</p>
+      <button id="x-esc" class="secundario">Inscritos</button>
+      <button id="x-lanc" class="secundario">Todos os lançamentos</button>
+      <button id="x-rank" class="secundario">Ranking final por categoria</button>
+      <button id="x-eq" class="secundario">Ranking de equipes</button>
+    </section>
+
+    <section id="imprimir" hidden><div class="etiquetas" id="etiquetas"></div></section>
+  </div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="common.js"></script>
+<script>
+const avisoEl = $('#aviso');
+let unidade, escAtual;
+const fmt = d => d ? new Date(d).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—';
+const ok = t => aviso(avisoEl, t, 'ok');
+const erro = e => aviso(avisoEl, msgErro(e));
+$('#sair').onclick = sair;
+
+$all('#abas button').forEach(b => b.onclick = () => abrir(b.dataset.a));
+function abrir(a) {
+  $all('#abas button').forEach(b => b.classList.toggle('ativa', b.dataset.a === a));
+  $all('[data-sec]').forEach(s => s.hidden = s.dataset.sec !== a);
+  aviso(avisoEl, '');
+  ({ etapas: carregarEtapas, boulders: carregarBoulders, escaladores: buscarEscaladores, suspeitos: carregarSuspeitos }[a] || (() => {}))();
+}
+$('#unidade').onchange = e => { unidade = e.target.value; abrir($('#abas .ativa').dataset.a); };
+
+/* ---------- Etapas ---------- */
+async function carregarEtapas() {
+  const { data } = await sb.from('etapas').select('*').eq('unidade_id', unidade).order('inicio');
+  const agora = Date.now();
+  $('#et-lista').innerHTML = data.map(e => {
+    const ini = new Date(e.inicio).getTime(), fim = new Date(e.fim).getTime(), lim = fim + 15 * 60000;
+    const sit = agora < ini ? 'Ainda não começou' : agora <= fim ? 'Aberta' : agora <= lim ? 'Prazo de correção' : 'Encerrada';
+    return `<tr><td>${esc(e.nome)}</td><td>${fmt(e.inicio)}</td><td>${fmt(e.fim)}</td><td>${sit}</td>
+      <td><button class="pequeno secundario" data-fechar="${e.id}">Encerrar agora</button> <button class="pequeno secundario" data-apagar-et="${e.id}">Apagar</button></td></tr>`;
+  }).join('') || '<tr><td colspan="5" class="muted">Nenhuma etapa.</td></tr>';
+}
+$('#f-etapa').onsubmit = async ev => {
+  ev.preventDefault();
+  const { error } = await sb.from('etapas').insert({ unidade_id: unidade, nome: $('#et-nome').value,
+    inicio: new Date($('#et-ini').value).toISOString(), fim: new Date($('#et-fim').value).toISOString() });
+  if (error) return erro(error);
+  ev.target.reset(); carregarEtapas();
+};
+$('#et-lista').onclick = async ev => {
+  const f = ev.target.dataset.fechar, a = ev.target.dataset.apagarEt;
+  if (f && confirm('Encerrar a etapa agora? Os escaladores ainda terão 15 minutos para corrigir.')) {
+    const { error } = await sb.from('etapas').update({ fim: new Date().toISOString() }).eq('id', f); if (error) return erro(error);
+  }
+  if (a && confirm('Apagar esta etapa?')) { const { error } = await sb.from('etapas').delete().eq('id', a); if (error) return erro(error); }
+  carregarEtapas();
+};
+
+/* ---------- Boulders ---------- */
+$('#b-tipo').innerHTML = Object.entries(TIPOS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+$('#b-cor').innerHTML = Object.entries(CORES).map(([k, v]) => `<option value="${k}">${v.nome}</option>`).join('');
+function sugerirPontos() {
+  const t = $('#b-tipo').value, c = $('#b-cor').value;
+  const p = PONTOS_TIPO[t] ?? CORES[c].pts;
+  if (p) $('#b-pts').value = p;
+}
+$('#b-tipo').onchange = $('#b-cor').onchange = sugerirPontos; sugerirPontos();
+
+let bouldersCache = [];
+async function carregarBoulders() {
+  const { data, error } = await sb.from('boulders').select('*, lancamentos(count)').eq('unidade_id', unidade).order('criado_em', { ascending: false });
+  if (error) return erro(error);
+  bouldersCache = data;
+  $('#b-lista').innerHTML = data.map(b => `<tr>
+    <td><strong>${esc(b.codigo)}</strong></td><td>${TIPOS[b.tipo]}</td><td>${corChip(b.cor)}</td>
+    <td class="num"><input type="number" step="0.01" value="${b.pontos_top}" data-campo="pontos_top" data-id="${b.id}" style="width:80px"></td>
+    <td class="num"><input type="number" value="${b.movimentos}" data-campo="movimentos" data-id="${b.id}" style="width:70px"></td>
+    <td class="num">${b.lancamentos[0].count}</td>
+    <td><input type="checkbox" ${b.ativo ? 'checked' : ''} data-campo="ativo" data-id="${b.id}" style="width:22px;height:22px"></td>
+    <td><button class="pequeno secundario" data-apagar-b="${b.id}" ${b.lancamentos[0].count ? 'disabled title="Tem lançamentos; desative em vez de apagar"' : ''}>Apagar</button></td></tr>`).join('')
+    || '<tr><td colspan="8" class="muted">Nenhum boulder.</td></tr>';
+}
+$('#f-boulder').onsubmit = async ev => {
+  ev.preventDefault();
+  const desde = $('#b-desde').value ? new Date($('#b-desde').value).toISOString() : null;
+  const linha = { unidade_id: unidade, tipo: $('#b-tipo').value, cor: $('#b-cor').value,
+    pontos_top: Number($('#b-pts').value), movimentos: Number($('#b-movs').value), disponivel_desde: desde };
+  const n = Number($('#b-qtd').value) || 1;
+  const { data, error } = await sb.from('boulders').insert(Array.from({ length: n }, () => ({ ...linha }))).select('codigo');
+  if (error) return erro(error);
+  ok('Cadastrado: ' + data.map(d => d.codigo).join(', '));
+  carregarBoulders();
+};
+$('#b-lista').onchange = async ev => {
+  const { campo, id } = ev.target.dataset; if (!campo) return;
+  const valor = campo === 'ativo' ? ev.target.checked : Number(ev.target.value);
+  if (campo !== 'ativo' && !confirm('Mudar este valor recalcula os pontos de todos que já lançaram este boulder. Continuar?')) return carregarBoulders();
+  const { error } = await sb.from('boulders').update({ [campo]: valor }).eq('id', id);
+  if (error) return erro(error);
+  ok('Boulder atualizado.'); carregarBoulders();
+};
+$('#b-lista').onclick = async ev => {
+  const id = ev.target.dataset.apagarB; if (!id || !confirm('Apagar este boulder?')) return;
+  const { error } = await sb.from('boulders').delete().eq('id', id); if (error) return erro(error);
+  carregarBoulders();
+};
+$('#b-imprimir').onclick = () => {
+  $('#etiquetas').innerHTML = bouldersCache.filter(b => b.ativo).map(b =>
+    `<div class="etiqueta">FESTIVAL UBT<b>${esc(b.codigo)}</b>${CORES[b.cor].nome} · ${TIPOS[b.tipo]} · ${b.movimentos} movs</div>`).join('');
+  window.print();
+};
+
+/* ---------- Escaladores ---------- */
+const opc = (obj, vazio) => (vazio ? `<option value="">${vazio}</option>` : '') + Object.entries(obj).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+$('#es-cat').innerHTML = opc(CATEGORIAS);
+$('#es-cat-ad').innerHTML = opc(Object.fromEntries(CATEGORIAS_ADULTAS.map(k => [k, CATEGORIAS[k]])), 'Não participa');
+
+let buscaTimer;
+$('#es-busca').oninput = () => { clearTimeout(buscaTimer); buscaTimer = setTimeout(buscarEscaladores, 300); };
+async function buscarEscaladores() {
+  let q = sb.from('escaladores').select('*, lancamentos(count)').eq('unidade_id', unidade).order('nome').limit(100);
+  const t = $('#es-busca').value.trim();
+  if (t) q = /^\d+$/.test(t) ? q.eq('codigo_ranking', Number(t)) : q.ilike('nome', `%${t}%`);
+  const { data, error } = await q; if (error) return erro(error);
+  $('#es-lista').innerHTML = data.map(e => `<tr><td>${esc(e.nome)}</td><td>${CATEGORIAS[e.categoria]}</td><td>${e.sexo}</td>
+    <td class="num">${e.lancamentos[0].count}</td><td><button class="pequeno secundario" data-ver="${e.id}">Abrir</button></td></tr>`).join('')
+    || '<tr><td colspan="5" class="muted">Ninguém encontrado.</td></tr>';
+}
+$('#es-lista').onclick = ev => { if (ev.target.dataset.ver) abrirEscalador(ev.target.dataset.ver); };
+
+async function abrirEscalador(id) {
+  const { data: e } = await sb.from('escaladores').select('*').eq('id', id).single();
+  escAtual = e;
+  $('#es-detalhe').hidden = false;
+  $('#es-nome').textContent = e.nome;
+  $('#es-cat').value = e.categoria; $('#es-cat-ad').value = e.categoria_adulta || ''; $('#es-un').value = e.unidade_id;
+  const { data: l } = await sb.from('lancamentos').select('*, boulders(codigo, cor, movimentos)').eq('escalador_id', id).order('criado_em');
+  $('#es-lanc').innerHTML = l.map(x => `<tr><td>${esc(x.boulders.codigo)} ${corChip(x.boulders.cor)}</td>
+    <td><select data-res="${x.id}">${Object.entries(RESULTADOS).map(([k, v]) => `<option value="${k}" ${k === x.resultado ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
+    <td class="num"><input type="number" min="0" max="${x.boulders.movimentos - 1}" value="${x.agarras ?? ''}" data-ag="${x.id}" style="width:70px"></td>
+    <td class="num">${pts(x.pontos)}</td>
+    <td><button class="pequeno" data-salvar-l="${x.id}">Salvar</button> <button class="pequeno secundario" data-apagar-l="${x.id}">Apagar</button></td></tr>`).join('')
+    || '<tr><td colspan="5" class="muted">Sem lançamentos.</td></tr>';
+  const { data: h } = await sb.from('historico_lancamentos').select('*').eq('escalador_id', id).order('feito_em', { ascending: false }).limit(50);
+  const resumo = j => j ? `${RESULTADOS[j.resultado]}${j.agarras != null ? ' (' + j.agarras + ')' : ''} = ${pts(j.pontos)}` : '';
+  $('#es-hist').innerHTML = h.map(x => `<tr><td>${fmt(x.feito_em)}</td><td>${x.acao}</td><td>${resumo(x.antes)}</td><td>${resumo(x.depois)}</td>
+    <td>${x.feito_por === id ? 'Escalador' : x.feito_por ? 'Organização' : 'Sistema'}</td></tr>`).join('');
+  $('#es-detalhe').scrollIntoView({ behavior: 'smooth' });
+}
+$('#es-salvar').onclick = async () => {
+  const cat = $('#es-cat').value;
+  const { error } = await sb.from('escaladores').update({ categoria: cat, unidade_id: $('#es-un').value,
+    categoria_adulta: ['semente', 'broto'].includes(cat) ? ($('#es-cat-ad').value || null) : null }).eq('id', escAtual.id);
+  if (error) return erro(error);
+  ok('Cadastro atualizado.'); abrirEscalador(escAtual.id); buscarEscaladores();
+};
+$('#es-lanc').onclick = async ev => {
+  const s = ev.target.dataset.salvarL, a = ev.target.dataset.apagarL;
+  if (s) {
+    const res = $(`[data-res="${s}"]`).value, ag = $(`[data-ag="${s}"]`).value;
+    const { error } = await sb.from('lancamentos').update({ resultado: res, agarras: res === 'parcial' ? Number(ag) : null }).eq('id', s);
+    if (error) return erro(error);
+    ok('Lançamento corrigido.');
+  }
+  if (a && confirm('Apagar este lançamento?')) { const { error } = await sb.from('lancamentos').delete().eq('id', a); if (error) return erro(error); }
+  abrirEscalador(escAtual.id);
+};
+$('#f-es-add').onsubmit = async ev => {
+  ev.preventDefault();
+  const cod = $('#es-add-cod').value.toUpperCase().trim();
+  const { data: b } = await sb.from('boulders').select('id').eq('codigo', cod).maybeSingle();
+  if (!b) return aviso(avisoEl, 'Código não encontrado.');
+  const res = $('#es-add-res').value;
+  const { error } = await sb.from('lancamentos').upsert({ escalador_id: escAtual.id, boulder_id: b.id, resultado: res,
+    agarras: res === 'parcial' ? Number($('#es-add-ag').value || 0) : null, pontos: 0 }, { onConflict: 'escalador_id,boulder_id' });
+  if (error) return erro(error);
+  ev.target.reset(); ok('Lançamento incluído.'); abrirEscalador(escAtual.id);
+};
+
+/* ---------- Conferência ---------- */
+async function carregarSuspeitos() {
+  const { data, error } = await sb.rpc('ver_suspeitos', { p_unidade: unidade }); if (error) return erro(error);
+  $('#su-lista').innerHTML = data.map(s => `<tr><td><a href="#" data-ver-s="${s.id}" style="color:var(--laranja)">${esc(s.nome)}</a></td><td>${CATEGORIAS[s.categoria]}</td>
+    <td class="num">${s.lancamentos}</td><td class="num">${s.tops_1a}</td><td class="num">${s.lancamentos_por_hora}</td><td class="num">${s.correcoes}</td></tr>`).join('')
+    || '<tr><td colspan="6" class="muted">Nada fora do padrão.</td></tr>';
+}
+$('#su-lista').onclick = ev => { const id = ev.target.dataset.verS; if (!id) return; ev.preventDefault(); abrir('escaladores'); abrirEscalador(id); };
+
+/* ---------- Exportar ---------- */
+const hoje = () => new Date().toISOString().slice(0, 10);
+$('#x-esc').onclick = async () => {
+  const { data, error } = await sb.from('escaladores').select('nome, categoria, categoria_adulta, sexo, nascimento, codigo_ranking, criado_em, equipes(nome)').eq('unidade_id', unidade).order('nome');
+  if (error) return erro(error);
+  baixarCSV(`inscritos-${unidade}-${hoje()}.csv`, data.map(e => ({ nome: e.nome, categoria: CATEGORIAS[e.categoria], ranking_adulto: e.categoria_adulta ? CATEGORIAS[e.categoria_adulta] : '',
+    sexo: e.sexo, nascimento: e.nascimento, codigo_ranking: e.codigo_ranking, equipe: e.equipes?.nome || '', inscrito_em: fmt(e.criado_em) })));
+};
+$('#x-lanc').onclick = async () => {
+  const { data, error } = await sb.from('lancamentos').select('resultado, agarras, pontos, criado_em, atualizado_em, escaladores!inner(nome, unidade_id, categoria), boulders(codigo, cor, tipo, movimentos)')
+    .eq('escaladores.unidade_id', unidade).limit(20000);
+  if (error) return erro(error);
+  baixarCSV(`lancamentos-${unidade}-${hoje()}.csv`, data.map(l => ({ escalador: l.escaladores.nome, categoria: CATEGORIAS[l.escaladores.categoria],
+    boulder: l.boulders.codigo, cor: CORES[l.boulders.cor].nome, tipo: TIPOS[l.boulders.tipo], resultado: RESULTADOS[l.resultado],
+    agarras: l.agarras ?? '', movimentos: l.boulders.movimentos, pontos: String(l.pontos).replace('.', ','), lancado_em: fmt(l.criado_em), alterado_em: fmt(l.atualizado_em) })));
+};
+$('#x-rank').onclick = async () => {
+  const { data, error } = await sb.from('ranking_individual').select('id, nome, ranking, pontos, tops_1a, tops, movimentos_sem_top').eq('unidade_id', unidade);
+  if (error) return erro(error);
+  const linhas = [];
+  for (const cat of Object.keys(CATEGORIAS)) {
+    posicoes(ordenarRanking(data.filter(r => r.ranking === cat).map(r => ({ ...r, pontos: Number(r.pontos) }))))
+      .forEach(r => linhas.push({ categoria: CATEGORIAS[cat], posicao: r.pos, nome: r.nome, pontos: pts(r.pontos), tops_1a: r.tops_1a, tops: r.tops, movimentos_sem_top: r.movimentos_sem_top }));
+  }
+  baixarCSV(`ranking-${unidade}-${hoje()}.csv`, linhas);
+};
+$('#x-eq').onclick = async () => {
+  const { data, error } = await sb.from('ranking_equipes').select('*').eq('unidade_id', unidade);
+  if (error) return erro(error);
+  baixarCSV(`equipes-${unidade}-${hoje()}.csv`, data.filter(e => e.integrantes > 0).sort((a, b) => b.pontos - a.pontos)
+    .map((e, i) => ({ posicao: i + 1, equipe: e.nome, integrantes: e.integrantes, pontos: pts(e.pontos) })));
+};
+
+/* ---------- Início ---------- */
+async function iniciar() {
+  const u = await usuarioAtual();
+  if (!u) { $('#login').hidden = false; $('#painel').hidden = true; return; }
+  const { data: adm } = await sb.from('administradores').select('*').eq('user_id', u.id).maybeSingle();
+  if (!adm) { $('#login').hidden = false; return aviso(avisoEl, 'Esta conta não tem acesso à administração. Peça à gerência para liberar.'); }
+  const { data: unidades } = await sb.from('unidades').select('*').order('nome');
+  const minhas = adm.papel === 'gerencia' ? unidades : unidades.filter(x => x.id === adm.unidade_id);
+  $('#unidade').innerHTML = minhas.map(x => `<option value="${x.id}">${esc(x.nome)}</option>`).join('');
+  $('#es-un').innerHTML = minhas.map(x => `<option value="${x.id}">${esc(x.nome)}</option>`).join('');
+  unidade = minhas[0].id;
+  $('#login').hidden = true; $('#painel').hidden = false;
+  abrir('etapas');
+}
+$('#f-login').onsubmit = async ev => {
+  ev.preventDefault();
+  const { error } = await sb.auth.signInWithPassword({ email: $('#l-email').value.trim(), password: $('#l-senha').value });
+  if (error) return erro(error);
+  aviso(avisoEl, ''); iniciar();
+};
+iniciar();
+</script>
+</body>
+</html>

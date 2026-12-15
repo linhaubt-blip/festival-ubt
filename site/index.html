@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Festival UBT Escalada</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topo"><img src="logo.svg" alt="UBT"><span class="titulo" id="evento"></span><a href="ranking.html">Ranking</a></header>
+<main>
+  <div id="aviso" class="aviso" hidden></div>
+
+  <!-- Entrar -->
+  <section id="tela-entrar" class="cartao">
+    <h1>Entrar</h1>
+    <form id="f-entrar">
+      <label for="e-email">E-mail</label>
+      <input id="e-email" type="email" autocomplete="email" required>
+      <label for="e-senha">Senha</label>
+      <input id="e-senha" type="password" autocomplete="current-password" required>
+      <button type="submit">Entrar</button>
+    </form>
+    <button class="secundario" data-ir="criar">Criar conta</button>
+    <p class="muted" style="text-align:center"><a href="#" data-ir="esqueci" style="color:inherit">Esqueci minha senha</a></p>
+  </section>
+
+  <!-- Criar conta -->
+  <section id="tela-criar" class="cartao" hidden>
+    <h1>Criar conta</h1>
+    <form id="f-criar">
+      <label for="c-email">E-mail</label>
+      <input id="c-email" type="email" autocomplete="email" required>
+      <label for="c-senha">Senha (mínimo 6 caracteres)</label>
+      <input id="c-senha" type="password" autocomplete="new-password" minlength="6" required>
+      <button type="submit">Criar conta</button>
+    </form>
+    <button class="secundario" data-ir="entrar">Já tenho conta</button>
+  </section>
+
+  <!-- Esqueci a senha -->
+  <section id="tela-esqueci" class="cartao" hidden>
+    <h1>Trocar senha</h1>
+    <p class="muted">Enviamos um link para o seu e-mail.</p>
+    <form id="f-esqueci">
+      <label for="r-email">E-mail</label>
+      <input id="r-email" type="email" autocomplete="email" required>
+      <button type="submit">Enviar link</button>
+    </form>
+    <button class="secundario" data-ir="entrar">Voltar</button>
+  </section>
+
+  <!-- Nova senha (depois de clicar no link do e-mail) -->
+  <section id="tela-nova" class="cartao" hidden>
+    <h1>Nova senha</h1>
+    <form id="f-nova">
+      <label for="n-senha">Nova senha</label>
+      <input id="n-senha" type="password" autocomplete="new-password" minlength="6" required>
+      <button type="submit">Salvar senha</button>
+    </form>
+  </section>
+
+  <!-- Cadastro do escalador (primeiro acesso) -->
+  <section id="tela-perfil" class="cartao" hidden>
+    <h1>Seu cadastro</h1>
+    <form id="f-perfil">
+      <label for="p-nome">Nome completo (aparece no ranking)</label>
+      <input id="p-nome" required minlength="3" autocomplete="name">
+      <label for="p-unidade">Unidade onde vai escalar</label>
+      <select id="p-unidade" required></select>
+      <label for="p-categoria">Categoria</label>
+      <select id="p-categoria" required></select>
+      <div id="p-adulto-box" hidden>
+        <label for="p-adulto">Também quer entrar no ranking adulto?</label>
+        <select id="p-adulto"><option value="">Não</option></select>
+      </div>
+      <div class="linha">
+        <div><label for="p-sexo">Sexo</label>
+          <select id="p-sexo" required><option value="">—</option><option value="F">Feminino</option><option value="M">Masculino</option></select></div>
+        <div><label for="p-nasc">Nascimento</label><input id="p-nasc" type="date" required></div>
+      </div>
+      <label for="p-codigo">Código no ranking semanal (opcional)</label>
+      <input id="p-codigo" type="number" inputmode="numeric">
+      <p class="muted">Depois do primeiro lançamento, unidade e categoria só podem ser alteradas pela recepção.</p>
+      <button type="submit">Salvar e começar</button>
+    </form>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="common.js"></script>
+<script>
+$('#evento').textContent = CFG.NOME_EVENTO;
+const avisoEl = $('#aviso');
+
+function mostrar(tela) {
+  $all('main > section').forEach(s => s.hidden = s.id !== 'tela-' + tela);
+  aviso(avisoEl, '');
+}
+$all('[data-ir]').forEach(b => b.addEventListener('click', ev => { ev.preventDefault(); mostrar(b.dataset.ir); }));
+
+async function ocupado(form, fn) {
+  const btn = $('button[type=submit]', form);
+  btn.disabled = true;
+  try { await fn(); } catch (e) { aviso(avisoEl, msgErro(e)); } finally { btn.disabled = false; }
+}
+
+async function seguir() {
+  const perfil = await meuPerfil();
+  if (perfil) location.href = 'app.html';
+  else await abrirPerfil();
+}
+
+async function abrirPerfil() {
+  const { data: unidades } = await sb.from('unidades').select('*').order('nome');
+  $('#p-unidade').innerHTML = '<option value="">—</option>' + unidades.map(u => `<option value="${u.id}">${esc(u.nome)}</option>`).join('');
+  $('#p-categoria').innerHTML = '<option value="">—</option>' + Object.entries(CATEGORIAS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+  $('#p-adulto').innerHTML = '<option value="">Não</option>' + CATEGORIAS_ADULTAS.map(k => `<option value="${k}">Sim, em ${CATEGORIAS[k]}</option>`).join('');
+  mostrar('perfil');
+}
+$('#p-categoria').addEventListener('change', e => {
+  $('#p-adulto-box').hidden = !['semente', 'broto'].includes(e.target.value);
+  if ($('#p-adulto-box').hidden) $('#p-adulto').value = '';
+});
+
+$('#f-entrar').addEventListener('submit', ev => { ev.preventDefault(); ocupado(ev.target, async () => {
+  const { error } = await sb.auth.signInWithPassword({ email: $('#e-email').value.trim(), password: $('#e-senha').value });
+  if (error) throw error;
+  await seguir();
+}); });
+
+$('#f-criar').addEventListener('submit', ev => { ev.preventDefault(); ocupado(ev.target, async () => {
+  const { data, error } = await sb.auth.signUp({
+    email: $('#c-email').value.trim(), password: $('#c-senha').value,
+    options: { emailRedirectTo: location.origin + location.pathname },
+  });
+  if (error) throw error;
+  if (!data.session) {
+    mostrar('entrar');
+    aviso(avisoEl, 'Conta criada. Abra o link que enviamos para o seu e-mail e depois entre aqui.', 'ok');
+    return;
+  }
+  await abrirPerfil();
+}); });
+
+$('#f-esqueci').addEventListener('submit', ev => { ev.preventDefault(); ocupado(ev.target, async () => {
+  const { error } = await sb.auth.resetPasswordForEmail($('#r-email').value.trim(), { redirectTo: location.origin + location.pathname });
+  if (error) throw error;
+  aviso(avisoEl, 'Se o e-mail estiver cadastrado, o link chega em alguns minutos.', 'ok');
+}); });
+
+$('#f-nova').addEventListener('submit', ev => { ev.preventDefault(); ocupado(ev.target, async () => {
+  const { error } = await sb.auth.updateUser({ password: $('#n-senha').value });
+  if (error) throw error;
+  await seguir();
+}); });
+
+$('#f-perfil').addEventListener('submit', ev => { ev.preventDefault(); ocupado(ev.target, async () => {
+  const u = await usuarioAtual();
+  const { error } = await sb.from('escaladores').insert({
+    id: u.id,
+    nome: $('#p-nome').value.trim(),
+    unidade_id: $('#p-unidade').value,
+    categoria: $('#p-categoria').value,
+    categoria_adulta: $('#p-adulto').value || null,
+    sexo: $('#p-sexo').value,
+    nascimento: $('#p-nasc').value,
+    codigo_ranking: $('#p-codigo').value ? Number($('#p-codigo').value) : null,
+  });
+  if (error) throw error;
+  location.href = 'app.html';
+}); });
+
+let recuperando = false;
+sb.auth.onAuthStateChange(ev => { if (ev === 'PASSWORD_RECOVERY') { recuperando = true; mostrar('nova'); } });
+
+(async () => {
+  await new Promise(r => setTimeout(r, 50)); // deixa o Supabase ler o link do e-mail, se houver
+  if (recuperando) return;
+  if (await usuarioAtual()) await seguir();
+})();
+</script>
+</body>
+</html>

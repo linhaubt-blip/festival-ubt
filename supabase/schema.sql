@@ -1,0 +1,518 @@
+-- =====================================================================
+-- Festival UBT Escalada - esquema do banco (Supabase / Postgres)
+-- Rode este arquivo inteiro no SQL Editor do Supabase, uma única vez.
+-- =====================================================================
+
+create extension if not exists pgcrypto;
+
+-- ---------------------------------------------------------------------
+-- Tabelas
+-- ---------------------------------------------------------------------
+
+create table if not exists unidades (
+  id      text primary key,            -- ex.: 'B' (Brasília), 'C' (Curitiba)
+  nome    text not null
+);
+
+insert into unidades (id, nome) values ('B', 'UBT Brasília'), ('C', 'UBT Curitiba')
+on conflict (id) do nothing;
+
+-- Cada etapa do festival em uma unidade. Lançamentos e correções valem
+-- de inicio até fim + prazo_correcao.
+create table if not exists etapas (
+  id              bigint generated always as identity primary key,
+  unidade_id      text not null references unidades(id),
+  nome            text not null,
+  inicio          timestamptz not null,
+  fim             timestamptz not null,
+  prazo_correcao  interval not null default interval '15 minutes',
+  check (fim > inicio)
+);
+
+create table if not exists equipes (
+  id          bigint generated always as identity primary key,
+  unidade_id  text not null references unidades(id),
+  nome        text not null,
+  codigo      text not null unique,   -- código para entrar na equipe
+  criada_em   timestamptz not null default now()
+);
+
+-- Perfil do escalador (1:1 com auth.users)
+create table if not exists escaladores (
+  id               uuid primary key references auth.users(id) on delete cascade,
+  nome             text not null check (length(trim(nome)) >= 3),
+  unidade_id       text not null references unidades(id),
+  categoria        text not null check (categoria in
+                     ('comecei_ontem','ja_sou_da_galera','sapatilha_de_ouro','semente','broto')),
+  sexo             text not null check (sexo in ('M','F')),
+  nascimento       date not null,
+  categoria_adulta text check (categoria_adulta in
+                     ('comecei_ontem','ja_sou_da_galera','sapatilha_de_ouro')), -- criança que também entra no ranking adulto
+  equipe_id        bigint references equipes(id) on delete set null,
+  codigo_ranking   integer,                         -- código antigo do ranking semanal (opcional)
+  criado_em        timestamptz not null default now()
+);
+
+create table if not exists boulders (
+  id                bigint generated always as identity primary key,
+  codigo            text not null unique,           -- ex.: B-472
+  unidade_id        text not null references unidades(id),
+  tipo              text not null default 'normal' check (tipo in
+                      ('normal','kids','monte','slab','bote','fit','modulo_no_chao')),
+  cor               text not null check (cor in
+                      ('branco','amarelo','verde','azul','vermelho','preto','dourado','desafio')),
+  pontos_top        numeric not null check (pontos_top > 0),
+  movimentos        integer not null check (movimentos > 0),
+  disponivel_desde  timestamptz,                    -- null = desde o início da etapa
+  ativo             boolean not null default true,
+  criado_em         timestamptz not null default now()
+);
+
+create table if not exists lancamentos (
+  id            bigint generated always as identity primary key,
+  escalador_id  uuid not null references escaladores(id) on delete cascade,
+  boulder_id    bigint not null references boulders(id) on delete cascade,
+  resultado     text not null check (resultado in ('top1','top2','parcial')),
+  agarras       integer,                            -- só para 'parcial'
+  pontos        numeric not null,                   -- precisão completa (desempate)
+  criado_em     timestamptz not null default now(),
+  atualizado_em timestamptz not null default now(),
+  unique (escalador_id, boulder_id),
+  check ((resultado = 'parcial' and agarras is not null and agarras >= 0)
+      or (resultado <> 'parcial' and agarras is null))
+);
+
+-- Histórico de toda alteração em lançamentos
+create table if not exists historico_lancamentos (
+  id            bigint generated always as identity primary key,
+  lancamento_id bigint,
+  escalador_id  uuid,
+  boulder_id    bigint,
+  acao          text not null,                      -- INSERT / UPDATE / DELETE
+  antes         jsonb,
+  depois        jsonb,
+  feito_por     uuid,                               -- auth.uid() de quem alterou
+  feito_em      timestamptz not null default now()
+);
+
+-- Organização: recepção (uma unidade) ou gerência (unidade_id null = todas)
+create table if not exists administradores (
+  user_id     uuid primary key references auth.users(id) on delete cascade,
+  unidade_id  text references unidades(id),
+  papel       text not null check (papel in ('recepcao','gerencia'))
+);
+
+create index if not exists lanc_escalador_idx on lancamentos(escalador_id);
+create index if not exists lanc_boulder_idx on lancamentos(boulder_id);
+create index if not exists esc_unidade_idx on escaladores(unidade_id);
+
+-- ---------------------------------------------------------------------
+-- Funções auxiliares
+-- ---------------------------------------------------------------------
+
+create or replace function eh_admin(p_unidade text default null)
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from administradores a
+    where a.user_id = auth.uid()
+      and (a.papel = 'gerencia' or p_unidade is null or a.unidade_id = p_unidade)
+  );
+$$;
+
+create or replace function eh_kids(p_categoria text)
+returns boolean language sql immutable as $$
+  select p_categoria in ('semente','broto');
+$$;
+
+-- Regulamento: TOP 1ª = +10%; TOP 2ª = -1; parcial = agarras x (top / movimentos)
+create or replace function calcular_pontos(p_resultado text, p_agarras int, p_top numeric, p_movs int)
+returns numeric language sql immutable as $$
+  select case p_resultado
+    when 'top1' then p_top * 1.1
+    when 'top2' then p_top - 1
+    else p_agarras::numeric * p_top / p_movs
+  end;
+$$;
+
+-- Etapa aberta agora para a unidade (lançar/corrigir), considerando o prazo de correção
+create or replace function etapa_aberta(p_unidade text)
+returns bigint language sql stable security definer set search_path = public as $$
+  select id from etapas
+  where unidade_id = p_unidade
+    and now() >= inicio
+    and now() <= fim + prazo_correcao
+  order by inicio desc limit 1;
+$$;
+
+create or replace function gerar_codigo_boulder(p_unidade text)
+returns text language plpgsql volatile as $$
+declare c text;
+begin
+  loop
+    c := p_unidade || '-' || (100 + floor(random() * 900))::int;
+    exit when not exists (select 1 from boulders where codigo = c);
+  end loop;
+  return c;
+end $$;
+
+-- ---------------------------------------------------------------------
+-- Triggers
+-- ---------------------------------------------------------------------
+
+-- Código do boulder gerado automaticamente; pontos do TOP pela cor se não informados
+create or replace function boulders_before() returns trigger language plpgsql
+security definer set search_path = public as $$
+begin
+  if new.codigo is null or new.codigo = '' then
+    new.codigo := gerar_codigo_boulder(new.unidade_id);
+  end if;
+  new.codigo := upper(new.codigo);
+  return new;
+end $$;
+drop trigger if exists boulders_before on boulders;
+create trigger boulders_before before insert or update on boulders
+  for each row execute function boulders_before();
+
+-- Recalcula pontos sempre que o lançamento muda
+create or replace function lancamentos_before() returns trigger language plpgsql
+security definer set search_path = public as $$
+declare b boulders;
+begin
+  select * into b from boulders where id = new.boulder_id;
+  if new.resultado = 'parcial' then
+    if new.agarras > b.movimentos then
+      raise exception 'O boulder tem só % movimentos.', b.movimentos;
+    end if;
+  end if;
+  new.pontos := calcular_pontos(new.resultado, new.agarras, b.pontos_top, b.movimentos);
+  new.atualizado_em := now();
+  return new;
+end $$;
+drop trigger if exists lancamentos_before on lancamentos;
+create trigger lancamentos_before before insert or update on lancamentos
+  for each row execute function lancamentos_before();
+
+-- Se o admin muda pontos_top ou movimentos do boulder, recalcula os lançamentos dele
+create or replace function boulders_after_update() returns trigger language plpgsql
+security definer set search_path = public as $$
+begin
+  if new.pontos_top <> old.pontos_top or new.movimentos <> old.movimentos then
+    update lancamentos set pontos = pontos where boulder_id = new.id;  -- dispara o recálculo
+  end if;
+  return new;
+end $$;
+drop trigger if exists boulders_after_update on boulders;
+create trigger boulders_after_update after update on boulders
+  for each row execute function boulders_after_update();
+
+-- Histórico
+create or replace function lancamentos_historico() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into historico_lancamentos (lancamento_id, escalador_id, boulder_id, acao, antes, depois, feito_por)
+  values (
+    coalesce(new.id, old.id),
+    coalesce(new.escalador_id, old.escalador_id),
+    coalesce(new.boulder_id, old.boulder_id),
+    tg_op,
+    case when tg_op <> 'INSERT' then to_jsonb(old) end,
+    case when tg_op <> 'DELETE' then to_jsonb(new) end,
+    auth.uid()
+  );
+  return coalesce(new, old);
+end $$;
+drop trigger if exists lancamentos_historico on lancamentos;
+create trigger lancamentos_historico after insert or update or delete on lancamentos
+  for each row execute function lancamentos_historico();
+
+-- Equipe: no máximo 5 integrantes, todos da mesma unidade
+create or replace function escaladores_equipe_check() returns trigger language plpgsql
+security definer set search_path = public as $$
+declare n int; u text;
+begin
+  if new.equipe_id is not null and new.equipe_id is distinct from old.equipe_id then
+    select unidade_id into u from equipes where id = new.equipe_id;
+    if u <> new.unidade_id then
+      raise exception 'A equipe é de outra unidade.';
+    end if;
+    select count(*) into n from escaladores where equipe_id = new.equipe_id and id <> new.id;
+    if n >= 5 then
+      raise exception 'Esta equipe já tem 5 integrantes.';
+    end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists escaladores_equipe_check on escaladores;
+create trigger escaladores_equipe_check before insert or update on escaladores
+  for each row execute function escaladores_equipe_check();
+
+-- O escalador não muda unidade/categoria depois do primeiro lançamento (só a organização)
+create or replace function escaladores_trava() returns trigger language plpgsql
+security definer set search_path = public as $$
+begin
+  if eh_admin(old.unidade_id) then return new; end if;
+  if (new.unidade_id <> old.unidade_id or new.categoria <> old.categoria)
+     and exists (select 1 from lancamentos where escalador_id = old.id) then
+    raise exception 'Depois do primeiro lançamento, só a organização pode mudar unidade ou categoria.';
+  end if;
+  return new;
+end $$;
+drop trigger if exists escaladores_trava on escaladores;
+create trigger escaladores_trava before update on escaladores
+  for each row execute function escaladores_trava();
+
+-- ---------------------------------------------------------------------
+-- Funções chamadas pelo site (RPC)
+-- ---------------------------------------------------------------------
+
+-- Busca um boulder pelo código, para o escalador logado confirmar
+create or replace function buscar_boulder(p_codigo text)
+returns table (id bigint, codigo text, tipo text, cor text, pontos_top numeric, movimentos int,
+               ja_lancado boolean, resultado text, agarras int)
+language plpgsql stable security definer set search_path = public as $$
+declare e escaladores; b boulders;
+begin
+  select * into e from escaladores where escaladores.id = auth.uid();
+  if e.id is null then raise exception 'Complete seu cadastro primeiro.'; end if;
+  select * into b from boulders where boulders.codigo = upper(trim(p_codigo)) and ativo;
+  if b.id is null then raise exception 'Código não encontrado. Confira o adesivo do boulder.'; end if;
+  if b.unidade_id <> e.unidade_id then raise exception 'Este boulder é de outra unidade.'; end if;
+  if b.tipo = 'kids' and not eh_kids(e.categoria) then
+    raise exception 'Boulders Kids contam só para as categorias Semente e Broto.';
+  end if;
+  return query
+    select b.id, b.codigo, b.tipo, b.cor, b.pontos_top, b.movimentos,
+           l.id is not null, l.resultado, l.agarras
+    from (select 1) x
+    left join lancamentos l on l.boulder_id = b.id and l.escalador_id = e.id;
+end $$;
+
+-- Lança ou corrige a pontuação de um boulder
+create or replace function lancar(p_codigo text, p_resultado text, p_agarras int default null)
+returns lancamentos language plpgsql volatile security definer set search_path = public as $$
+declare e escaladores; b boulders; r lancamentos;
+begin
+  select * into e from escaladores where id = auth.uid();
+  if e.id is null then raise exception 'Complete seu cadastro primeiro.'; end if;
+  select * into b from boulders where codigo = upper(trim(p_codigo)) and ativo;
+  if b.id is null then raise exception 'Código não encontrado.'; end if;
+  if b.unidade_id <> e.unidade_id then raise exception 'Este boulder é de outra unidade.'; end if;
+  if b.tipo = 'kids' and not eh_kids(e.categoria) then
+    raise exception 'Boulders Kids contam só para as categorias Semente e Broto.';
+  end if;
+  if etapa_aberta(e.unidade_id) is null then
+    raise exception 'Os lançamentos estão fechados agora.';
+  end if;
+  if b.disponivel_desde is not null and now() < b.disponivel_desde then
+    raise exception 'Este boulder ainda não está liberado.';
+  end if;
+  if p_resultado not in ('top1','top2','parcial') then raise exception 'Resultado inválido.'; end if;
+  if p_resultado = 'parcial' and (p_agarras is null or p_agarras < 0) then
+    raise exception 'Informe quantas agarras você alcançou.';
+  end if;
+  if p_resultado = 'parcial' and p_agarras >= b.movimentos then
+    raise exception 'Se alcançou todas as % agarras, marque TOP.', b.movimentos;
+  end if;
+
+  insert into lancamentos (escalador_id, boulder_id, resultado, agarras, pontos)
+  values (e.id, b.id, p_resultado, case when p_resultado = 'parcial' then p_agarras end, 0)
+  on conflict (escalador_id, boulder_id) do update
+    set resultado = excluded.resultado, agarras = excluded.agarras
+  returning * into r;
+  return r;
+end $$;
+
+create or replace function apagar_lancamento(p_id bigint)
+returns void language plpgsql volatile security definer set search_path = public as $$
+declare e escaladores;
+begin
+  select * into e from escaladores where id = auth.uid();
+  if etapa_aberta(e.unidade_id) is null then
+    raise exception 'O prazo de correção terminou. Procure a recepção.';
+  end if;
+  delete from lancamentos where id = p_id and escalador_id = auth.uid();
+end $$;
+
+-- Equipes: criar e entrar com código
+create or replace function criar_equipe(p_nome text)
+returns equipes language plpgsql volatile security definer set search_path = public as $$
+declare e escaladores; t equipes;
+begin
+  select * into e from escaladores where id = auth.uid();
+  if e.id is null then raise exception 'Complete seu cadastro primeiro.'; end if;
+  insert into equipes (unidade_id, nome, codigo)
+  values (e.unidade_id, trim(p_nome), upper(substr(md5(random()::text), 1, 6)))
+  returning * into t;
+  update escaladores set equipe_id = t.id where id = e.id;
+  return t;
+end $$;
+
+create or replace function entrar_equipe(p_codigo text)
+returns equipes language plpgsql volatile security definer set search_path = public as $$
+declare t equipes;
+begin
+  select * into t from equipes where codigo = upper(trim(p_codigo));
+  if t.id is null then raise exception 'Código de equipe não encontrado.'; end if;
+  update escaladores set equipe_id = t.id where id = auth.uid();
+  return t;
+end $$;
+
+create or replace function sair_equipe()
+returns void language sql volatile security definer set search_path = public as $$
+  update escaladores set equipe_id = null where id = auth.uid();
+$$;
+
+-- ---------------------------------------------------------------------
+-- Rankings (públicos, só com nome e pontos)
+-- ---------------------------------------------------------------------
+
+-- Pontuação individual. Ranking adulto ignora boulders Kids;
+-- ranking Kids soma todos os boulders da criança.
+create or replace view ranking_individual as
+with base as (
+  select e.id, e.nome, e.unidade_id, e.categoria, e.sexo, e.equipe_id, e.categoria_adulta,
+         l.pontos, l.resultado, l.agarras, b.tipo
+  from escaladores e
+  left join lancamentos l on l.escalador_id = e.id
+  left join boulders b on b.id = l.boulder_id
+),
+linhas as (
+  -- ranking da própria categoria
+  select id, nome, unidade_id, categoria as ranking, sexo, equipe_id,
+         case when eh_kids(categoria) or tipo is distinct from 'kids' then pontos end as pontos,
+         case when eh_kids(categoria) or tipo is distinct from 'kids' then resultado end as resultado,
+         case when eh_kids(categoria) or tipo is distinct from 'kids' then agarras end as agarras
+  from base
+  union all
+  -- crianças que também participam do ranking adulto (sem boulders Kids)
+  select id, nome, unidade_id, categoria_adulta, sexo, equipe_id,
+         case when tipo is distinct from 'kids' then pontos end,
+         case when tipo is distinct from 'kids' then resultado end,
+         case when tipo is distinct from 'kids' then agarras end
+  from base where eh_kids(categoria) and categoria_adulta is not null
+)
+select id, nome, unidade_id, ranking, sexo, equipe_id,
+       coalesce(sum(pontos), 0)                                as pontos,
+       count(*) filter (where resultado = 'top1')              as tops_1a,
+       count(*) filter (where resultado in ('top1','top2'))    as tops,
+       coalesce(sum(agarras), 0)                               as movimentos_sem_top
+from linhas
+group by id, nome, unidade_id, ranking, sexo, equipe_id;
+
+-- Equipes: soma dos integrantes com handicap (ranking adulto de cada um)
+create or replace view ranking_equipes as
+select t.id, t.nome, t.unidade_id,
+       coalesce(sum(r.pontos * (1 + case
+         when r.ranking = 'comecei_ontem'     and r.sexo = 'M' then 1.20
+         when r.ranking = 'comecei_ontem'     and r.sexo = 'F' then 1.50
+         when r.ranking = 'ja_sou_da_galera'  and r.sexo = 'M' then 0.50
+         when r.ranking = 'ja_sou_da_galera'  and r.sexo = 'F' then 1.00
+         when r.ranking = 'sapatilha_de_ouro' and r.sexo = 'M' then 0.00
+         when r.ranking = 'sapatilha_de_ouro' and r.sexo = 'F' then 0.80
+         else 0 end)), 0) as pontos,
+       count(r.id) as integrantes
+from equipes t
+left join ranking_individual r on r.equipe_id = t.id
+  and r.ranking in ('comecei_ontem','ja_sou_da_galera','sapatilha_de_ouro')
+group by t.id, t.nome, t.unidade_id;
+
+-- Lançamentos fora do padrão, para a organização conferir
+create or replace view lancamentos_suspeitos as
+select e.id, e.nome, e.unidade_id, e.categoria,
+       count(l.id)                                         as lancamentos,
+       count(*) filter (where l.resultado = 'top1')        as tops_1a,
+       min(l.criado_em) as primeiro, max(l.criado_em) as ultimo,
+       round(count(l.id) / greatest(extract(epoch from max(l.criado_em) - min(l.criado_em)) / 3600, 0.25), 1)
+                                                            as lancamentos_por_hora,
+       (select count(*) from historico_lancamentos h where h.escalador_id = e.id and h.acao <> 'INSERT')
+                                                            as correcoes
+from escaladores e join lancamentos l on l.escalador_id = e.id
+group by e.id
+having count(l.id) / greatest(extract(epoch from max(l.criado_em) - min(l.criado_em)) / 3600, 0.25) > 15
+    or (count(*) filter (where l.resultado = 'top1') >= 8
+        and count(*) filter (where l.resultado = 'top1') >= 0.8 * count(l.id))
+    or (select count(*) from historico_lancamentos h where h.escalador_id = e.id and h.acao <> 'INSERT') >= 10;
+
+-- ---------------------------------------------------------------------
+-- Segurança (Row Level Security)
+-- ---------------------------------------------------------------------
+
+alter table unidades               enable row level security;
+alter table etapas                 enable row level security;
+alter table equipes                enable row level security;
+alter table escaladores            enable row level security;
+alter table boulders               enable row level security;
+alter table lancamentos            enable row level security;
+alter table historico_lancamentos  enable row level security;
+alter table administradores        enable row level security;
+
+-- Leitura pública: unidades, etapas
+drop policy if exists p_unidades_ler on unidades;
+create policy p_unidades_ler on unidades for select using (true);
+drop policy if exists p_etapas_ler on etapas;
+create policy p_etapas_ler on etapas for select using (true);
+drop policy if exists p_etapas_admin on etapas;
+create policy p_etapas_admin on etapas for all using (eh_admin(unidade_id)) with check (eh_admin(unidade_id));
+
+-- Equipes: nome público; código só para integrantes e organização
+drop policy if exists p_equipes_ler on equipes;
+create policy p_equipes_ler on equipes for select using (
+  eh_admin(unidade_id) or id = (select equipe_id from escaladores where id = auth.uid()));
+drop policy if exists p_equipes_admin on equipes;
+create policy p_equipes_admin on equipes for all using (eh_admin(unidade_id)) with check (eh_admin(unidade_id));
+
+-- Escaladores: cada um vê e edita o próprio cadastro; organização vê todos da unidade
+drop policy if exists p_esc_proprio on escaladores;
+create policy p_esc_proprio on escaladores for select using (id = auth.uid() or eh_admin(unidade_id));
+drop policy if exists p_esc_criar on escaladores;
+create policy p_esc_criar on escaladores for insert with check (id = auth.uid());
+drop policy if exists p_esc_editar on escaladores;
+create policy p_esc_editar on escaladores for update
+  using (id = auth.uid() or eh_admin(unidade_id))
+  with check (id = auth.uid() or eh_admin(unidade_id));
+drop policy if exists p_esc_admin_apagar on escaladores;
+create policy p_esc_admin_apagar on escaladores for delete using (eh_admin(unidade_id));
+
+-- Boulders: só a organização lista; escaladores usam buscar_boulder()
+drop policy if exists p_boulders_admin on boulders;
+create policy p_boulders_admin on boulders for all using (eh_admin(unidade_id)) with check (eh_admin(unidade_id));
+drop policy if exists p_boulders_lancados on boulders;
+create policy p_boulders_lancados on boulders for select using (
+  exists (select 1 from lancamentos l where l.boulder_id = boulders.id and l.escalador_id = auth.uid()));
+
+-- Lançamentos: o escalador lê os próprios (escreve via lancar()); organização faz tudo
+drop policy if exists p_lanc_proprio on lancamentos;
+create policy p_lanc_proprio on lancamentos for select using (
+  escalador_id = auth.uid()
+  or eh_admin((select unidade_id from escaladores where id = lancamentos.escalador_id)));
+drop policy if exists p_lanc_admin on lancamentos;
+create policy p_lanc_admin on lancamentos for all
+  using (eh_admin((select unidade_id from escaladores where id = lancamentos.escalador_id)))
+  with check (eh_admin((select unidade_id from escaladores where id = lancamentos.escalador_id)));
+
+drop policy if exists p_hist_admin on historico_lancamentos;
+create policy p_hist_admin on historico_lancamentos for select using (
+  eh_admin((select unidade_id from escaladores where id = historico_lancamentos.escalador_id)));
+
+drop policy if exists p_admins_ler on administradores;
+create policy p_admins_ler on administradores for select using (user_id = auth.uid() or eh_admin(null));
+
+-- Views: rankings públicos; suspeitos só via função de admin
+revoke all on ranking_individual, ranking_equipes, lancamentos_suspeitos from anon, authenticated;
+grant select (id, nome, unidade_id, ranking, equipe_id, pontos, tops_1a, tops, movimentos_sem_top)
+  on ranking_individual to anon, authenticated;   -- sem a coluna sexo
+grant select on ranking_equipes to anon, authenticated;
+
+create or replace function ver_suspeitos(p_unidade text)
+returns setof lancamentos_suspeitos language plpgsql stable security definer set search_path = public as $$
+begin
+  if not eh_admin(p_unidade) then raise exception 'Acesso restrito à organização.'; end if;
+  return query select * from lancamentos_suspeitos where unidade_id = p_unidade;
+end $$;
+
+-- Funções internas não devem ser chamadas direto pelo site
+revoke execute on function gerar_codigo_boulder(text) from public, anon, authenticated;
+revoke execute on function buscar_boulder(text), lancar(text, text, int), apagar_lancamento(bigint),
+  criar_equipe(text), entrar_equipe(text), sair_equipe(), ver_suspeitos(text) from public, anon;
+grant execute on function buscar_boulder(text), lancar(text, text, int), apagar_lancamento(bigint),
+  criar_equipe(text), entrar_equipe(text), sair_equipe(), ver_suspeitos(text) to authenticated;

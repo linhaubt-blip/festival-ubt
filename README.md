@@ -1,0 +1,87 @@
+# Festival UBT Escalada · app de pontuação
+
+Site simples para celular em que cada escalador faz login e lança a própria pontuação, sem fiscal.
+Regras: [Regulamento Ranking UBT](https://docs.google.com/document/d/1ok9tLy5IM1x38QOl20yNqzv0VMb9EUoTHolVldbxdFY/edit).
+
+## Páginas
+
+| Página | Quem usa | O que faz |
+| --- | --- | --- |
+| `index.html` | Escaladores | Criar conta, entrar, trocar senha, preencher cadastro |
+| `app.html` | Escaladores | Lançar boulder pelo código, ver e corrigir as próprias pontuações, equipe |
+| `ranking.html` | Todos (sem login) | Ranking por unidade e categoria, e de equipes. `?tv=1` deixa a fonte grande para TV |
+| `admin.html` | Recepção e gerência | Etapas, boulders e códigos, correções, conferência, exportar CSV |
+
+## Estrutura
+
+```
+supabase/schema.sql   banco de dados, regras de pontuação e segurança (rodar uma vez)
+site/                 arquivos do site (HTML, CSS e JS puros, sem compilação)
+site/config.js        endereço e chave pública do Supabase
+```
+
+## Como publicar (uma vez)
+
+### 1. Supabase (banco de dados e login)
+
+1. Em [supabase.com](https://supabase.com), crie um projeto (região **South America (São Paulo)**). Guarde a senha do banco.
+2. Abra **SQL Editor**, cole todo o conteúdo de `supabase/schema.sql` e clique em **Run**.
+3. Em **Authentication > Sign In / Providers > Email**, desligue **Confirm email**.
+   O servidor de e-mail grátis do Supabase envia só 2 e-mails por hora; com a confirmação ligada, quase ninguém conseguiria se cadastrar.
+4. Em **Authentication > Rate Limits**, aumente **Sign-ups and sign-ins** para **300 a cada 5 minutos**.
+   O padrão (30 a cada 5 minutos por endereço IP) bloquearia o festival, porque todo mundo no Wi‑Fi da academia usa o mesmo IP.
+5. (Recomendado) Em **Authentication > SMTP Settings**, configure um envio de e-mail próprio (por exemplo, Brevo ou Resend, ambos com plano grátis) para o "esqueci minha senha" funcionar com volume.
+6. Em **Authentication > URL Configuration**, coloque o endereço do site (passo 2) em **Site URL** e em **Redirect URLs**.
+7. Em **Project Settings > API**, copie **Project URL** e a chave **anon public** para `site/config.js`.
+
+### 2. Hospedagem do site (Netlify, grátis)
+
+1. Em [netlify.com](https://www.netlify.com), entre com o GitHub e escolha **Add new site > Import from Git** > repositório `festival-ubt`.
+2. **Base directory**: `site`. **Build command**: deixe vazio. **Publish directory**: `site`.
+3. A cada alteração no GitHub, o Netlify publica sozinho.
+
+O GitHub Pages grátis só funciona com repositório público; por isso o Netlify.
+
+### 3. Dar acesso à organização
+
+A pessoa cria uma conta normal no site (`index.html`, só o passo de e-mail e senha). Depois, no **SQL Editor** do Supabase:
+
+```sql
+-- Recepção de Brasília
+insert into administradores (user_id, unidade_id, papel)
+select id, 'B', 'recepcao' from auth.users where email = 'recepcao.bsb@exemplo.com';
+
+-- Gerência (vê as duas unidades)
+insert into administradores (user_id, unidade_id, papel)
+select id, null, 'gerencia' from auth.users where email = 'gerencia@exemplo.com';
+```
+
+Unidades cadastradas: `B` = UBT Brasília, `C` = UBT Curitiba.
+
+## Antes de cada festival
+
+1. Em `admin.html > Etapas`, crie as etapas com início e fim. Fora desse horário, ninguém lança.
+   Depois do fim, o escalador tem **15 minutos** para corrigir; depois, só a organização altera.
+2. Em `admin.html > Boulders`, cadastre os boulders. O código (ex.: `B-472`) é gerado sozinho.
+   Fit e Módulo no chão: use "Liberado a partir de" com o horário da bateria da tarde de sábado.
+3. Clique em **Imprimir adesivos** e cole cada código ao lado do boulder.
+4. Peça aos escaladores para criarem a conta **antes** do dia (menos fila no Wi‑Fi).
+
+## Regras de pontuação aplicadas
+
+- TOP na 1ª tentativa: pontos do TOP + 10%.
+- TOP na 2ª tentativa: pontos do TOP − 1.
+- Sem TOP: agarras alcançadas × (pontos do TOP ÷ movimentos do boulder).
+- Desempate: TOPs na 1ª, depois total de TOPs, depois movimentos nos boulders sem TOP.
+- O ranking mostra 2 casas decimais; o banco guarda o valor completo.
+- Boulders Kids só podem ser lançados por Semente e Broto e não contam no ranking adulto.
+  No ranking Kids contam todos os boulders da criança.
+- Equipes (até 5 pessoas da mesma unidade): soma da pontuação adulta de cada integrante com o handicap do regulamento.
+- Se a organização mudar os pontos ou movimentos de um boulder, os lançamentos dele são recalculados.
+
+## Segurança
+
+- Cada escalador só lê e altera os próprios lançamentos; a gravação passa por funções que conferem unidade, horário da etapa e limites.
+- A lista de boulders e códigos não é pública.
+- O ranking público mostra só nome e pontos.
+- Toda alteração de lançamento fica no histórico, com quem fez e quando; a aba **Conferência** lista casos fora do padrão.
