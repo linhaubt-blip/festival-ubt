@@ -25,7 +25,7 @@ site/config.js        endereço e chave pública do Supabase
 ### 1. Supabase (banco de dados e login)
 
 1. Em [supabase.com](https://supabase.com), crie um projeto (região **South America (São Paulo)**). Guarde a senha do banco.
-2. Abra **SQL Editor**, cole todo o conteúdo de `supabase/schema.sql` e clique em **Run**.
+2. Abra **SQL Editor**, cole todo o conteúdo de `supabase/schema.sql` e clique em **Run**. (Projetos que rodaram a versão antiga do arquivo: rode também `supabase/002_permissoes.sql`.)
 3. Em **Authentication > Sign In / Providers > Email**, desligue **Confirm email**.
    O servidor de e-mail grátis do Supabase envia só 2 e-mails por hora; com a confirmação ligada, quase ninguém conseguiria se cadastrar.
 4. Em **Authentication > Rate Limits**, aumente **Sign-ups and sign-ins** para **300 a cada 5 minutos**.
