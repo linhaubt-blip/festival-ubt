@@ -57,3 +57,6 @@ nav.inferior button { margin: 0; border-radius: 0; background: none; color: var(
 nav.inferior button.ativa { color: var(--laranja); }
 .tv table { font-size: 26px; } .tv td { padding: 10px; }
 @media print { body { background: #fff; color: #000; } header, nav, .nao-imprimir { display: none !important; } }
+a.nome { color: var(--texto); text-decoration: underline dotted #888; }
+tr.detalhe > td { background: var(--fundo-2); padding: 8px; }
+table.sub { font-size: 15px; } table.sub th { font-size: 12px; }

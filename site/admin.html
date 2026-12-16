@@ -18,7 +18,7 @@
 </style>
 </head>
 <body>
-<header class="topo"><img src="logo.svg" alt="UBT"><span class="titulo">Administração</span><select id="unidade" style="width:auto;font-size:16px;padding:6px"></select><button id="sair">Sair</button></header>
+<header class="topo"><img src="logo.svg" alt="UBT"><span class="titulo">Administração</span><select id="unidade" style="width:auto;font-size:16px;padding:6px"></select><a href="ranking.html" id="ver-ranking" target="_blank">Ver ranking</a><button id="sair">Sair</button></header>
 <main class="largo">
   <div id="aviso" class="aviso" hidden></div>
 
@@ -135,7 +135,7 @@ function abrir(a) {
   aviso(avisoEl, '');
   ({ etapas: carregarEtapas, boulders: carregarBoulders, escaladores: buscarEscaladores, suspeitos: carregarSuspeitos }[a] || (() => {}))();
 }
-$('#unidade').onchange = e => { unidade = e.target.value; abrir($('#abas .ativa').dataset.a); };
+$('#unidade').onchange = e => { unidade = e.target.value; $('#ver-ranking').href = `ranking.html?unidade=${unidade}`; abrir($('#abas .ativa').dataset.a); };
 
 /* ---------- Etapas ---------- */
 async function carregarEtapas() {
@@ -338,6 +338,7 @@ async function iniciar() {
   $('#unidade').innerHTML = minhas.map(x => `<option value="${x.id}">${esc(x.nome)}</option>`).join('');
   $('#es-un').innerHTML = minhas.map(x => `<option value="${x.id}">${esc(x.nome)}</option>`).join('');
   unidade = minhas[0].id;
+  $('#ver-ranking').href = `ranking.html?unidade=${unidade}`;
   $('#login').hidden = true; $('#painel').hidden = false;
   abrir('etapas');
 }

@@ -18,7 +18,7 @@
     <thead id="cab"></thead>
     <tbody id="lista"></tbody>
   </table></div>
-  <p class="muted nao-imprimir">Atualiza sozinho a cada 30 segundos. Para TV, adicione <code>?tv=1</code> ao endereço.</p>
+  <p class="muted nao-imprimir">Toque no nome de um escalador para ver os boulders que ele lançou. Atualiza sozinho a cada 30 segundos. Para TV, adicione <code>?tv=1</code> ao endereço.</p>
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -37,7 +37,7 @@ function desenharAbas(unidades) {
 document.addEventListener('click', ev => {
   const u = ev.target.dataset.u, c = ev.target.dataset.c;
   if (!u && !c) return;
-  if (u) unidade = u; if (c) aba = c;
+  if (u) unidade = u; if (c) aba = c; aberto = null;
   history.replaceState(null, '', `?unidade=${unidade}&categoria=${aba}${qs.get('tv') ? '&tv=1' : ''}`);
   iniciar();
 });
@@ -56,11 +56,44 @@ async function carregar() {
     if (error) return;
     const linhas = posicoes(ordenarRanking(data.map(r => ({ ...r, pontos: Number(r.pontos) }))));
     $('#cab').innerHTML = '<tr><th class="num">#</th><th>Nome</th><th class="num">TOPs 1ª</th><th class="num">TOPs</th><th class="num">Pontos</th></tr>';
-    $('#lista').innerHTML = linhas.map(r => `<tr class="${r.id === euId ? 'eu' : ''}"><td class="num">${r.pos}</td><td>${esc(r.nome)}</td><td class="num">${r.tops_1a}</td><td class="num">${r.tops}</td><td class="num">${pts(r.pontos)}</td></tr>`).join('')
+    $('#lista').innerHTML = linhas.map(r => `<tr class="${r.id === euId ? 'eu' : ''}"><td class="num">${r.pos}</td><td><a href="#" class="nome" data-det="${r.id}">${esc(r.nome)}</a></td><td class="num">${r.tops_1a}</td><td class="num">${r.tops}</td><td class="num">${pts(r.pontos)}</td></tr>`).join('')
       || '<tr><td colspan="5" class="muted">Ninguém nesta categoria ainda.</td></tr>';
+    if (aberto && linhas.some(r => r.id === aberto)) await mostrarDetalhes(aberto);
   }
   $('#atualizado').textContent = 'Atualizado às ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
+
+// Detalhes da pontuação de um escalador (só leitura, para conferência entre os participantes)
+let aberto = null, logado = false;
+async function mostrarDetalhes(id) {
+  $all('tr.detalhe').forEach(t => t.remove());
+  const link = $(`a[data-det="${id}"]`); if (!link) return;
+  const linha = link.closest('tr');
+  const tr = document.createElement('tr'); tr.className = 'detalhe';
+  linha.after(tr);
+  if (!logado) {
+    tr.innerHTML = `<td></td><td colspan="4" class="muted">Para ver os boulders de cada escalador, <a href="index.html" style="color:var(--laranja)">entre com sua conta</a>.</td>`;
+    return;
+  }
+  const { data, error } = await sb.rpc('detalhes_escalador', { p_id: id });
+  if (error) { tr.innerHTML = `<td></td><td colspan="4" class="muted">${esc(msgErro(error))}</td>`; return; }
+  const hora = d => new Date(d).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  tr.innerHTML = `<td></td><td colspan="4"><table class="sub">
+    <thead><tr><th>Boulder</th><th>Resultado</th><th class="num">Pontos</th><th class="num">Lançado</th><th class="num">Correções</th></tr></thead>
+    <tbody>${data.map(d => `<tr>
+      <td>${esc(d.codigo)} <span class="muted">${corChip(d.cor)}${d.tipo !== 'normal' ? ' · ' + TIPOS[d.tipo] : ''}</span></td>
+      <td>${RESULTADOS[d.resultado]}${d.resultado === 'parcial' ? ` <span class="muted">(${d.agarras} de ${d.movimentos})</span>` : ''}</td>
+      <td class="num">${pts(d.pontos)}</td>
+      <td class="num">${hora(d.lancado_em)}${d.alterado_em !== d.lancado_em && new Date(d.alterado_em) - new Date(d.lancado_em) > 1000 ? `<br><span class="muted">alterado ${hora(d.alterado_em)}</span>` : ''}</td>
+      <td class="num">${d.correcoes}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Nenhum boulder lançado.</td></tr>'}</tbody>
+  </table></td>`;
+}
+$('#lista').addEventListener('click', ev => {
+  const id = ev.target.closest('a[data-det]')?.dataset.det; if (!id) return;
+  ev.preventDefault();
+  if (aberto === id) { aberto = null; $all('tr.detalhe').forEach(t => t.remove()); return; }
+  aberto = id; mostrarDetalhes(id);
+});
 
 let timer, unidadesCache;
 async function iniciar() {
@@ -73,6 +106,7 @@ async function iniciar() {
 
 (async () => {
   const u = await usuarioAtual();
+  logado = !!u;
   if (u) {
     const p = await meuPerfil();
     if (p) { euId = p.id; unidade = unidade || p.unidade_id; if (!qs.get('categoria')) aba = p.categoria; $('#link-app').href = 'app.html'; }
