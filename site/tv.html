@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ranking na TV · Festival UBT</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<style>
+  body.show { overflow: hidden; height: 100vh; cursor: none; }
+  body.show.mouse { cursor: default; }
+  #config { max-width: 560px; margin: 0 auto; padding: 16px; }
+  #palco { display: none; height: 100vh; flex-direction: column; }
+  body.show #palco { display: flex; }
+  body.show #config, body.show header.topo { display: none; }
+  .tv-topo { display: flex; align-items: center; gap: 2vw; padding: 1.6vh 3vw; background: var(--fundo-2); border-bottom: 4px solid var(--laranja); }
+  .tv-topo img { height: 7vh; }
+  .tv-topo .ev { font-size: 2.6vh; color: var(--texto-2); text-transform: uppercase; letter-spacing: 1px; }
+  .tv-topo .cat { font-size: 6vh; font-weight: 700; text-transform: uppercase; color: var(--laranja); line-height: 1; }
+  .tv-topo .dir { margin-left: auto; text-align: right; }
+  .tv-topo .quadro { font-size: 3.2vh; font-weight: 600; text-transform: uppercase; }
+  .pontos-cat { display: flex; gap: .6vw; justify-content: flex-end; margin-top: .8vh; }
+  .pontos-cat span { width: 1.4vh; height: 1.4vh; border-radius: 50%; background: #5a5f66; }
+  .pontos-cat span.ativo { background: var(--laranja); }
+  #janela { flex: 1; overflow: hidden; position: relative; }
+  #rolo { position: absolute; left: 0; right: 0; top: 0; padding: 0 3vw 4vh; will-change: transform; transition: opacity .6s; }
+  #rolo.some { opacity: 0; }
+  #rolo table { width: 100%; border-collapse: collapse; font-size: 4vh; }
+  #rolo th { position: sticky; top: 0; font-size: 2.4vh; color: var(--texto-2); text-transform: uppercase; letter-spacing: 1px; padding: 2vh 1vw 1vh; text-align: left; border-bottom: 2px solid #555; }
+  #rolo td { padding: 1.3vh 1vw; border-bottom: 1px solid #484d54; }
+  #rolo .num { text-align: right; }
+  #rolo tr.p1 td { color: #f5c542; } #rolo tr.p2 td { color: #d6d9dc; } #rolo tr.p3 td { color: #d99a5b; }
+  #rolo tr.p1 td:first-child, #rolo tr.p2 td:first-child, #rolo tr.p3 td:first-child { font-weight: 700; }
+  #rolo .destaque { font-weight: 700; color: var(--laranja); }
+  #rolo .vazio { font-size: 4vh; color: var(--texto-2); padding: 10vh 0; text-align: center; }
+  .rodape { padding: .8vh 3vw; font-size: 2vh; color: var(--texto-2); background: var(--fundo-2); display: flex; justify-content: space-between; }
+  #controles { position: fixed; right: 2vw; bottom: 5vh; display: none; gap: 8px; }
+  body.mouse #controles { display: flex; }
+  #controles button { width: auto; margin: 0; padding: 10px 16px; font-size: 18px; }
+</style>
+</head>
+<body>
+<header class="topo"><img src="logo.svg" alt="UBT"><span class="titulo">Ranking na TV</span><a href="ranking.html">Ranking</a></header>
+
+<div id="config" class="cartao">
+  <p class="muted">Ligue o laptop na TV, escolha a unidade e clique em Começar. O ranking mostra uma categoria de cada vez, desce a tela devagar até o fim e passa para a próxima, sem parar.</p>
+  <label for="t-unidade">Unidade</label>
+  <select id="t-unidade"></select>
+  <label for="t-quadro">O que mostrar</label>
+  <select id="t-quadro"></select>
+  <label for="t-vel">Velocidade da rolagem</label>
+  <select id="t-vel"><option value="25">Bem devagar</option><option value="40" selected>Devagar</option><option value="65">Normal</option><option value="100">Rápida</option></select>
+  <label><input type="checkbox" id="t-equipes" checked style="width:auto"> Incluir o ranking de equipes</label>
+  <label><input type="checkbox" id="t-vazias" style="width:auto"> Mostrar também categorias sem ninguém</label>
+  <button id="t-iniciar">Começar</button>
+  <p class="muted">Durante a apresentação: mova o mouse para ver os botões. Seta para a direita pula de categoria, espaço pausa, Esc volta para esta tela.</p>
+</div>
+
+<div id="palco">
+  <div class="tv-topo">
+    <img src="logo.svg" alt="UBT">
+    <div><div class="ev" id="v-ev"></div><div class="cat" id="v-cat"></div></div>
+    <div class="dir"><div class="quadro" id="v-quadro"></div><div class="pontos-cat" id="v-pontos"></div></div>
+  </div>
+  <div id="janela"><div id="rolo"></div></div>
+  <div class="rodape"><span id="v-info"></span><span id="v-hora"></span></div>
+</div>
+<div id="controles">
+  <button class="secundario" id="c-pausa">Pausar</button>
+  <button class="secundario" id="c-prox">Próxima ›</button>
+  <button class="secundario" id="c-cheia">Tela cheia</button>
+  <button class="secundario" id="c-sair">Sair</button>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="common.js"></script>
+<script>
+const qs = new URLSearchParams(location.search);
+const PAUSA_TOPO = 6000, PAUSA_FIM = 5000, PAUSA_CURTA = 12000;
+let unidades = [], etapas = [], opts, rodando = false, pausado = false, pular = false, wakeLock = null;
+
+$('#v-ev').textContent = CFG.NOME_EVENTO;
+
+/* ---------- Tela de configuração ---------- */
+function preencherQuadros() {
+  const u = $('#t-unidade').value;
+  const et = etapas.filter(e => e.unidade_id === u);
+  $('#t-quadro').innerHTML = '<option value="auto">Automático (etapa em andamento; se não houver, ranking geral)</option>'
+    + '<option value="geral">Ranking geral</option>'
+    + et.map(e => `<option value="${e.id}">${esc(e.nome)}</option>`).join('');
+}
+$('#t-unidade').onchange = preencherQuadros;
+
+$('#t-iniciar').onclick = () => {
+  opts = { unidade: $('#t-unidade').value, quadro: $('#t-quadro').value, vel: Number($('#t-vel').value),
+           equipes: $('#t-equipes').checked, vazias: $('#t-vazias').checked };
+  history.replaceState(null, '', `?unidade=${opts.unidade}&quadro=${opts.quadro}&vel=${opts.vel}&equipes=${opts.equipes ? 1 : 0}&vazias=${opts.vazias ? 1 : 0}`);
+  telaCheia();
+  comecar();
+};
+
+/* ---------- Dados ---------- */
+function quadroAtual() {
+  if (opts.quadro !== 'auto') return opts.quadro;
+  const agora = Date.now();
+  const aberta = etapas.find(e => e.unidade_id === opts.unidade && new Date(e.inicio) <= agora && agora <= new Date(e.fim).getTime() + 15 * 60000);
+  return aberta ? String(aberta.id) : 'geral';
+}
+const nomeQuadro = q => q === 'geral' ? 'Ranking geral' : (etapas.find(e => String(e.id) === q)?.nome || 'Etapa');
+
+async function buscar(quadro, cat) {
+  const geral = quadro === 'geral';
+  if (cat === 'equipes') {
+    const { data, error } = geral
+      ? await sb.from('ranking_equipes').select('*').eq('unidade_id', opts.unidade)
+      : await sb.from('ranking_equipes_etapa').select('*').eq('etapa_id', quadro);
+    if (error) throw error;
+    const l = data.map(r => ({ ...r, pontos: Number(r.pontos) })).sort((a, b) => b.pontos - a.pontos);
+    let pos = 0; l.forEach((r, i) => { if (!i || l[i - 1].pontos !== r.pontos) pos = i + 1; r.pos = pos; });
+    return { cab: ['#', 'Equipe', 'Integrantes', 'Pontos'], num: [0, 2, 3], forte: 3,
+             linhas: l.map(r => [r.pos, r.nome, r.integrantes, pts(r.pontos)]) };
+  }
+  if (geral) {
+    const { data, error } = await sb.from('ranking_geral').select('nome, pontos_ranking, pontos, etapas').eq('unidade_id', opts.unidade).eq('ranking', cat);
+    if (error) throw error;
+    const l = data.map(r => ({ ...r, pontos: Number(r.pontos) })).sort((a, b) => b.pontos_ranking - a.pontos_ranking || b.pontos - a.pontos);
+    let pos = 0; l.forEach((r, i) => { const p = l[i - 1]; if (!p || p.pontos_ranking !== r.pontos_ranking || p.pontos !== r.pontos) pos = i + 1; r.pos = pos; });
+    return { cab: ['#', 'Nome', 'Etapas', 'Soma das etapas', 'Pontos ranking'], num: [0, 2, 3, 4], forte: 4,
+             linhas: l.map(r => [r.pos, r.nome, r.etapas, pts(r.pontos), r.pontos_ranking]) };
+  }
+  const { data, error } = await sb.from('ranking_etapa').select('nome, pontos, tops_1a, tops, posicao, pontos_ranking').eq('etapa_id', quadro).eq('ranking', cat).order('posicao');
+  if (error) throw error;
+  return { cab: ['#', 'Nome', 'TOPs 1ª', 'TOPs', 'Pontos', 'Pontos ranking'], num: [0, 2, 3, 4, 5], forte: 4,
+           linhas: data.map(r => [r.posicao, r.nome, r.tops_1a, r.tops, pts(r.pontos), r.pontos_ranking]) };
+}
+
+function desenhar(t) {
+  if (!t.linhas.length) return '<div class="vazio">Ninguém nesta categoria ainda.</div>';
+  return `<table><thead><tr>${t.cab.map((c, i) => `<th class="${t.num.includes(i) ? 'num' : ''}">${c}</th>`).join('')}</tr></thead><tbody>
+    ${t.linhas.map(l => `<tr class="${l[0] <= 3 ? 'p' + l[0] : ''}">${l.map((v, i) =>
+      `<td class="${t.num.includes(i) ? 'num' : ''} ${i === t.forte ? 'destaque' : ''}">${esc(String(v))}</td>`).join('')}</tr>`).join('')}
+  </tbody></table>`;
+}
+
+/* ---------- Apresentação ---------- */
+const espera = ms => new Promise(r => {
+  const fim = Date.now() + ms;
+  const tick = () => { if (pular || !rodando) return r(); if (pausado) return setTimeout(tick, 200); if (Date.now() >= fim) return r(); setTimeout(tick, 100); };
+  tick();
+});
+
+function rolar(distancia) {
+  return new Promise(r => {
+    const rolo = $('#rolo'); let y = 0, antes = performance.now();
+    const passo = agora => {
+      const dt = (agora - antes) / 1000; antes = agora;
+      if (pular || !rodando) return r();
+      if (!pausado) y = Math.min(distancia, y + opts.vel * dt);
+      rolo.style.transform = `translateY(${-y}px)`;
+      if (y >= distancia) return r();
+      requestAnimationFrame(passo);
+    };
+    requestAnimationFrame(passo);
+  });
+}
+
+async function comecar() {
+  document.body.classList.add('show');
+  rodando = true;
+  pedirWakeLock();
+  const cats = [...Object.keys(CATEGORIAS), ...(opts.equipes ? ['equipes'] : [])];
+  const nomeUn = unidades.find(u => u.id === opts.unidade)?.nome || opts.unidade;
+  let i = 0, vaziasSeguidas = 0;
+  while (rodando) {
+    const cat = cats[i % cats.length], quadro = quadroAtual();
+    i++;
+    let tabela;
+    try { tabela = await buscar(quadro, cat); }
+    catch (e) { $('#v-info').textContent = 'Sem conexão, tentando de novo…'; await espera(5000); continue; }
+    if (!tabela.linhas.length && !opts.vazias) {
+      if (++vaziasSeguidas < cats.length) continue;     // pula categorias vazias
+    } else vaziasSeguidas = 0;
+    pular = false;
+    const rolo = $('#rolo');
+    rolo.classList.add('some');
+    await new Promise(r => setTimeout(r, 600));
+    rolo.style.transform = 'translateY(0)';
+    rolo.innerHTML = desenhar(tabela);
+    $('#v-cat').textContent = cat === 'equipes' ? 'Equipes' : CATEGORIAS[cat];
+    $('#v-quadro').textContent = `${nomeUn} · ${nomeQuadro(quadro)}`;
+    $('#v-pontos').innerHTML = cats.map(c => `<span class="${c === cat ? 'ativo' : ''}"></span>`).join('');
+    $('#v-info').textContent = tabela.linhas.length ? `${tabela.linhas.length} ${cat === 'equipes' ? 'equipes' : 'escaladores'}` : '';
+    rolo.classList.remove('some');
+    const distancia = rolo.scrollHeight - $('#janela').clientHeight;
+    if (distancia <= 0) { await espera(PAUSA_CURTA); continue; }
+    await espera(PAUSA_TOPO);
+    await rolar(distancia);
+    await espera(PAUSA_FIM);
+  }
+}
+
+function parar() {
+  rodando = false; pausado = false;
+  document.body.classList.remove('show', 'mouse');
+  if (document.fullscreenElement) document.exitFullscreen();
+  wakeLock?.release(); wakeLock = null;
+}
+
+function telaCheia() { if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {}); }
+async function pedirWakeLock() { try { wakeLock = await navigator.wakeLock?.request('screen'); } catch (e) {} }
+document.addEventListener('visibilitychange', () => { if (rodando && document.visibilityState === 'visible') pedirWakeLock(); });
+
+let mouseTimer;
+document.addEventListener('mousemove', () => {
+  if (!rodando) return;
+  document.body.classList.add('mouse');
+  clearTimeout(mouseTimer); mouseTimer = setTimeout(() => document.body.classList.remove('mouse'), 3000);
+});
+document.addEventListener('keydown', ev => {
+  if (!rodando) return;
+  if (ev.key === 'ArrowRight') pular = true;
+  else if (ev.key === ' ') { ev.preventDefault(); alternarPausa(); }
+  else if (ev.key === 'Escape') parar();
+});
+function alternarPausa() { pausado = !pausado; $('#c-pausa').textContent = pausado ? 'Continuar' : 'Pausar'; }
+$('#c-pausa').onclick = alternarPausa;
+$('#c-prox').onclick = () => { pular = true; };
+$('#c-cheia').onclick = telaCheia;
+$('#c-sair').onclick = parar;
+setInterval(() => { $('#v-hora').textContent = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); }, 1000);
+
+/* ---------- Início ---------- */
+(async () => {
+  const [{ data: un }, { data: et }] = await Promise.all([
+    sb.from('unidades').select('*').order('nome'),
+    sb.from('etapas').select('id, unidade_id, nome, inicio, fim').order('inicio'),
+  ]);
+  unidades = un || []; etapas = et || [];
+  $('#t-unidade').innerHTML = unidades.map(u => `<option value="${u.id}">${esc(u.nome)}</option>`).join('');
+  if (qs.get('unidade')) $('#t-unidade').value = qs.get('unidade');
+  preencherQuadros();
+  if (qs.get('quadro')) $('#t-quadro').value = qs.get('quadro');
+  if (qs.get('vel')) $('#t-vel').value = qs.get('vel');
+  if (qs.get('equipes')) $('#t-equipes').checked = qs.get('equipes') === '1';
+  if (qs.get('vazias')) $('#t-vazias').checked = qs.get('vazias') === '1';
+  // Endereço salvo com a unidade: começa sozinho (para tela cheia, clique em "Tela cheia" ou aperte F11)
+  if (qs.get('unidade') && qs.get('quadro')) $('#t-iniciar').onclick.call(null);
+})();
+</script>
+</body>
+</html>

@@ -2,3 +2,14 @@
 [build]
   publish = "site"
   command = ""
+
+# Endereços curtos: festival-ubt.netlify.app/ranking e /tv
+[[redirects]]
+  from = "/ranking"
+  to = "/ranking.html"
+  status = 200
+
+[[redirects]]
+  from = "/tv"
+  to = "/tv.html"
+  status = 200

@@ -98,3 +98,7 @@ Unidades cadastradas: `B` = UBT Brasília, `C` = UBT Curitiba.
 - Escalador: aba **Equipe e cadastro** no app edita nome, nascimento, código do ranking semanal, e-mail e senha. Unidade, categoria, ranking adulto e sexo podem ser mudados até o primeiro lançamento; depois, só pela recepção.
 - Admin > Escaladores > Abrir: edita todos os campos e mostra o e-mail de login.
 - A equipe só muda pelo código (o escalador não altera equipe_id diretamente).
+
+## Ranking público e TV
+- Ranking sem login: https://festival-ubt.netlify.app/ranking (botão também na tela de login).
+- Apresentação para TV: https://festival-ubt.netlify.app/tv. Escolha a unidade e clique em Começar: mostra uma categoria por vez, rola devagar até o fim e passa para a próxima, em loop. O endereço fica salvo com as opções; recarregar a página recomeça sozinho.
