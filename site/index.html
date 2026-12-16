@@ -23,7 +23,8 @@
       <input id="e-senha" type="password" autocomplete="current-password" required>
       <button type="submit">Entrar</button>
     </form>
-    <button class="secundario" data-ir="criar">Criar conta</button>
+    <div id="sociais"></div>
+    <button class="secundario" data-ir="criar">Criar conta com e-mail</button>
     <p class="muted" style="text-align:center"><a href="#" data-ir="esqueci" style="color:inherit">Esqueci minha senha</a></p>
   </section>
 
@@ -94,6 +95,13 @@
 <script src="common.js"></script>
 <script>
 $('#evento').textContent = CFG.NOME_EVENTO;
+const NOMES_SOCIAIS = { google: 'Google', facebook: 'Facebook', apple: 'Apple' };
+$('#sociais').innerHTML = (CFG.LOGIN_SOCIAL || []).map(p => `<button type="button" class="secundario" data-social="${p}">Entrar com ${NOMES_SOCIAIS[p] || p}</button>`).join('');
+$('#sociais').addEventListener('click', async ev => {
+  const p = ev.target.dataset.social; if (!p) return;
+  const { error } = await sb.auth.signInWithOAuth({ provider: p, options: { redirectTo: location.origin + location.pathname } });
+  if (error) aviso(avisoEl, msgErro(error));
+});
 const avisoEl = $('#aviso');
 
 function mostrar(tela) {
@@ -119,6 +127,9 @@ async function abrirPerfil() {
   $('#p-unidade').innerHTML = '<option value="">—</option>' + unidades.map(u => `<option value="${u.id}">${esc(u.nome)}</option>`).join('');
   $('#p-categoria').innerHTML = '<option value="">—</option>' + Object.entries(CATEGORIAS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
   $('#p-adulto').innerHTML = '<option value="">Não</option>' + CATEGORIAS_ADULTAS.map(k => `<option value="${k}">Sim, em ${CATEGORIAS[k]}</option>`).join('');
+  const u = await usuarioAtual();
+  const nome = u?.user_metadata?.full_name || u?.user_metadata?.name;
+  if (nome && !$('#p-nome').value) $('#p-nome').value = nome;
   mostrar('perfil');
 }
 $('#p-categoria').addEventListener('change', e => {
