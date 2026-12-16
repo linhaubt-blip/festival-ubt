@@ -43,14 +43,14 @@
     <!-- ETAPAS -->
     <section data-sec="etapas" class="cartao">
       <h2>Etapas</h2>
-      <p class="muted">Os escaladores só conseguem lançar e corrigir entre o início e 15 minutos depois do fim de uma etapa.</p>
+      <p class="muted">Os escaladores só conseguem lançar e corrigir entre o início e 15 minutos depois do fim de uma etapa. Desmarque "Conta para o ranking geral" para uma etapa de teste ou extra; ela continua com seu próprio ranking.</p>
       <form id="f-etapa" class="grade">
         <div><label>Nome</label><input id="et-nome" required placeholder="Festival - sábado manhã"></div>
         <div><label>Início</label><input id="et-ini" type="datetime-local" required></div>
         <div><label>Fim</label><input id="et-fim" type="datetime-local" required></div>
         <div><button type="submit">Adicionar</button></div>
       </form>
-      <table><thead><tr><th>Nome</th><th>Início</th><th>Fim</th><th>Situação</th><th></th></tr></thead><tbody id="et-lista"></tbody></table>
+      <table><thead><tr><th>Nome</th><th>Início</th><th>Fim</th><th>Situação</th><th>Conta para o ranking geral</th><th></th></tr></thead><tbody id="et-lista"></tbody></table>
     </section>
 
     <!-- BOULDERS -->
@@ -146,9 +146,16 @@ async function carregarEtapas() {
     const ini = new Date(e.inicio).getTime(), fim = new Date(e.fim).getTime(), lim = fim + 15 * 60000;
     const sit = agora < ini ? 'Ainda não começou' : agora <= fim ? 'Aberta' : agora <= lim ? 'Prazo de correção' : 'Encerrada';
     return `<tr><td>${esc(e.nome)}</td><td>${fmt(e.inicio)}</td><td>${fmt(e.fim)}</td><td>${sit}</td>
+      <td><input type="checkbox" data-geral="${e.id}" ${e.conta_geral ? 'checked' : ''} style="width:22px;height:22px"></td>
       <td><button class="pequeno secundario" data-fechar="${e.id}">Encerrar agora</button> <button class="pequeno secundario" data-apagar-et="${e.id}">Apagar</button></td></tr>`;
-  }).join('') || '<tr><td colspan="5" class="muted">Nenhuma etapa.</td></tr>';
+  }).join('') || '<tr><td colspan="6" class="muted">Nenhuma etapa.</td></tr>';
 }
+$('#et-lista').onchange = async ev => {
+  const id = ev.target.dataset.geral; if (!id) return;
+  const { error } = await sb.from('etapas').update({ conta_geral: ev.target.checked }).eq('id', id);
+  if (error) { erro(error); return carregarEtapas(); }
+  ok(ev.target.checked ? 'A etapa agora conta para o ranking geral.' : 'A etapa não conta mais para o ranking geral.');
+};
 $('#f-etapa').onsubmit = async ev => {
   ev.preventDefault();
   const { error } = await sb.from('etapas').insert({ unidade_id: unidade, nome: $('#et-nome').value,

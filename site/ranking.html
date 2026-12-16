@@ -41,7 +41,7 @@ function desenharAbas() {
   $('#unidades').innerHTML = unidadesCache.map(u => `<button data-u="${u.id}" class="${u.id === unidade ? 'ativa' : ''}">${esc(u.nome)}</button>`).join('');
   const et = etapasCache.filter(e => e.unidade_id === unidade);
   $('#etapas').innerHTML = (et.length ? [`<button data-e="geral" class="${etapa === 'geral' ? 'ativa' : ''}">Ranking geral</button>`] : [])
-    .concat(et.map(e => `<button data-e="${e.id}" class="${String(e.id) === etapa ? 'ativa' : ''}">${esc(e.nome)}</button>`)).join('');
+    .concat(et.map(e => `<button data-e="${e.id}" class="${String(e.id) === etapa ? 'ativa' : ''}">${esc(e.nome)}${e.conta_geral ? '' : ' <small>(fora do geral)</small>'}</button>`)).join('');
   $('#categorias').innerHTML = Object.entries(ABAS).map(([k, v]) => `<button data-c="${k}" class="${k === aba ? 'ativa' : ''}">${v}</button>`).join('');
   $('#explica').textContent = etapa === 'geral'
     ? (aba === 'equipes' ? 'Soma da pontuação das equipes em todas as etapas.' : 'Soma dos pontos de ranking de cada etapa (1º = 40, 2º = 37 …). Empate: soma das pontuações das etapas.')
@@ -145,7 +145,7 @@ async function iniciar() {
   }
   const [{ data: un }, { data: et }] = await Promise.all([
     sb.from('unidades').select('*').order('nome'),
-    sb.from('etapas').select('id, unidade_id, nome, inicio, fim').order('inicio'),
+    sb.from('etapas').select('id, unidade_id, nome, inicio, fim, conta_geral').order('inicio'),
   ]);
   unidadesCache = un; etapasCache = et || [];
   unidade = unidade || un[0].id;
