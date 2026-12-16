@@ -79,7 +79,7 @@
 <nav class="inferior">
   <button data-tela="lancar" class="ativa">Lançar</button>
   <button data-tela="minhas">Minhas pontuações</button>
-  <button data-tela="perfil">Equipe e cadastro</button>
+  <button data-tela="perfil">Minha equipe</button>
 </nav>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -231,7 +231,11 @@ async function carregarPerfil() {
     <p class="muted">Para mudar unidade ou categoria, procure a recepção.</p>`;
   if (perfil.equipe_id) {
     const { data: eq } = await sb.from('equipes').select('*').eq('id', perfil.equipe_id).single();
-    $('#eq-atual').innerHTML = `<p><strong>${esc(eq.nome)}</strong></p>
+    const { data: membros } = await sb.rpc('minha_equipe');
+    $('#eq-atual').innerHTML = `<p><strong>${esc(eq.nome)}</strong> <span class="muted">· ${(membros || []).length} de 5 integrantes</span></p>
+      <table><thead><tr><th>Integrante</th><th>Categoria</th></tr></thead><tbody>
+      ${(membros || []).map(m => `<tr class="${m.sou_eu ? 'eu' : ''}"><td>${esc(m.nome)}${m.sou_eu ? ' (você)' : ''}</td><td>${CATEGORIAS[m.categoria]}</td></tr>`).join('')}
+      </tbody></table>
       <p class="muted">Código para convidar colegas: <strong style="color:var(--laranja);font-size:22px">${esc(eq.codigo)}</strong></p>
       <button class="secundario" id="eq-sair">Sair da equipe</button>`;
     $('#eq-sair').onclick = async () => {

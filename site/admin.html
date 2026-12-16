@@ -36,6 +36,7 @@
       <button data-a="etapas" class="ativa">Etapas</button>
       <button data-a="boulders">Boulders</button>
       <button data-a="escaladores">Escaladores</button>
+      <button data-a="equipes">Equipes</button>
       <button data-a="suspeitos">Conferência</button>
       <button data-a="exportar">Exportar</button>
     </div>
@@ -97,6 +98,14 @@
       </div>
     </section>
 
+    <!-- EQUIPES -->
+    <section data-sec="equipes" class="cartao" hidden>
+      <h2>Equipes</h2>
+      <p class="muted" id="eq-resumo"></p>
+      <button class="secundario" id="eq-csv" style="width:auto">Exportar equipes (CSV)</button>
+      <div id="eq-lista"></div>
+    </section>
+
     <!-- SUSPEITOS -->
     <section data-sec="suspeitos" class="cartao" hidden>
       <h2>Lançamentos para conferir</h2>
@@ -134,7 +143,7 @@ function abrir(a) {
   $all('#abas button').forEach(b => b.classList.toggle('ativa', b.dataset.a === a));
   $all('[data-sec]').forEach(s => s.hidden = s.dataset.sec !== a);
   aviso(avisoEl, '');
-  ({ etapas: carregarEtapas, boulders: carregarBoulders, escaladores: buscarEscaladores, suspeitos: carregarSuspeitos }[a] || (() => {}))();
+  ({ etapas: carregarEtapas, boulders: carregarBoulders, escaladores: buscarEscaladores, equipes: carregarEquipes, suspeitos: carregarSuspeitos }[a] || (() => {}))();
 }
 $('#unidade').onchange = e => { unidade = e.target.value; $('#ver-ranking').href = `ranking.html?unidade=${unidade}`; abrir($('#abas .ativa').dataset.a); };
 
@@ -299,6 +308,30 @@ $('#f-es-add').onsubmit = async ev => {
   if (error) return erro(error);
   ev.target.reset(); ok('Lançamento incluído.'); abrirEscalador(escAtual.id);
 };
+
+/* ---------- Equipes ---------- */
+let equipesCache = [];
+async function carregarEquipes() {
+  const { data, error } = await sb.from('equipes').select('id, nome, codigo, escaladores(id, nome, categoria, sexo)').eq('unidade_id', unidade).order('nome');
+  if (error) return erro(error);
+  equipesCache = data;
+  const pessoas = data.reduce((s, e) => s + e.escaladores.length, 0);
+  $('#eq-resumo').textContent = `${data.filter(e => e.escaladores.length).length} equipes com integrantes, ${pessoas} pessoas.`;
+  $('#eq-lista').innerHTML = data.map(e => `<div class="cartao" style="background:var(--fundo-2)">
+    <h3 style="margin-top:0">${esc(e.nome)} <span class="muted">· ${e.escaladores.length} de 5 · código ${esc(e.codigo)}</span></h3>
+    <table><thead><tr><th>Integrante</th><th>Categoria</th><th>Sexo</th><th></th></tr></thead><tbody>
+    ${e.escaladores.sort((a, b) => a.nome.localeCompare(b.nome)).map(m => `<tr><td>${esc(m.nome)}</td><td>${CATEGORIAS[m.categoria]}</td><td>${m.sexo}</td>
+      <td><button class="pequeno secundario" data-tirar="${m.id}" data-nome="${esc(m.nome)}">Tirar da equipe</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted">Sem integrantes.</td></tr>'}
+    </tbody></table></div>`).join('') || '<p class="muted">Nenhuma equipe nesta unidade.</p>';
+}
+$('#eq-lista').onclick = async ev => {
+  const id = ev.target.dataset.tirar; if (!id || !confirm(`Tirar ${ev.target.dataset.nome} da equipe?`)) return;
+  const { error } = await sb.from('escaladores').update({ equipe_id: null }).eq('id', id);
+  if (error) return erro(error);
+  carregarEquipes();
+};
+$('#eq-csv').onclick = () => baixarCSV(`equipes-integrantes-${unidade}-${hoje()}.csv`,
+  equipesCache.flatMap(e => e.escaladores.map(m => ({ equipe: e.nome, codigo: e.codigo, integrante: m.nome, categoria: CATEGORIAS[m.categoria], sexo: m.sexo }))));
 
 /* ---------- Conferência ---------- */
 async function carregarSuspeitos() {
