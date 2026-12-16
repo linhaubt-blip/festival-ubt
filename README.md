@@ -88,3 +88,8 @@ Unidades cadastradas: `B` = UBT Brasília, `C` = UBT Curitiba.
 - A lista de boulders e códigos não é pública.
 - O ranking público mostra só nome e pontos.
 - Toda alteração de lançamento fica no histórico, com quem fez e quando; a aba **Conferência** lista casos fora do padrão.
+
+## Inscrição por etapa (007_inscricoes.sql)
+- Cada etapa tem "Exige inscrição" (padrão: sim) e "Vagas" (vazio = sem limite), editáveis no Admin > Etapas.
+- O escalador se inscreve na aba **Etapas** do app. Só inscritos lançam boulders quando a etapa exige inscrição.
+- Pode cancelar até lançar o primeiro boulder na etapa. Admin vê, exporta (CSV) e remove inscritos.

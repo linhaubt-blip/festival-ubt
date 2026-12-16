@@ -45,6 +45,15 @@
     </div>
   </section>
 
+  <!-- Etapas -->
+  <section id="tela-etapas" hidden>
+    <div class="cartao">
+      <h2>Etapas</h2>
+      <p class="muted">Inscreva-se em cada etapa que vai participar. Só quem está inscrito consegue lançar boulders nela.</p>
+      <div id="et-lista"></div>
+    </div>
+  </section>
+
   <!-- Minhas pontuações -->
   <section id="tela-minhas" hidden>
     <div class="cartao">
@@ -78,6 +87,7 @@
 </main>
 <nav class="inferior">
   <button data-tela="lancar" class="ativa">Lançar</button>
+  <button data-tela="etapas">Etapas</button>
   <button data-tela="minhas">Minhas pontuações</button>
   <button data-tela="perfil">Minha equipe</button>
 </nav>
@@ -95,6 +105,7 @@ function tela(nome) {
   aviso(avisoEl, '');
   if (nome === 'minhas') carregarMinhas();
   if (nome === 'perfil') carregarPerfil();
+  if (nome === 'etapas') carregarEtapas();
 }
 $all('nav.inferior button').forEach(b => b.addEventListener('click', () => tela(b.dataset.tela)));
 $('#sair').addEventListener('click', sair);
@@ -220,6 +231,31 @@ $('#m-lista').addEventListener('click', async ev => {
     if (error) return aviso(avisoEl, msgErro(error));
     carregarMinhas();
   }
+});
+
+async function carregarEtapas() {
+  const { data, error } = await sb.rpc('minhas_etapas');
+  if (error) return aviso(avisoEl, msgErro(error));
+  const agora = Date.now(), dt = d => new Date(d).toLocaleString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  $('#et-lista').innerHTML = data.filter(e => new Date(e.fim) > agora || e.inscrito).map(e => {
+    const terminou = new Date(e.fim) < agora, cheia = e.vagas && e.inscritos >= e.vagas;
+    const vagas = e.vagas ? ` · ${e.inscritos} de ${e.vagas} vagas` : ` · ${e.inscritos} inscritos`;
+    const botao = terminou ? '' : e.inscrito
+      ? `<button class="secundario" data-cancelar="${e.id}">Cancelar inscrição</button>`
+      : cheia ? '<p class="aviso erro">Vagas esgotadas.</p>' : `<button data-inscrever="${e.id}">Inscrever-me</button>`;
+    return `<div class="cartao" style="background:var(--fundo-2)">
+      <h3 style="margin-top:0">${esc(e.nome)} ${e.inscrito ? '<span style="color:var(--ok)">✓ inscrito</span>' : ''}</h3>
+      <p class="muted">${dt(e.inicio)} até ${dt(e.fim)}${vagas}${e.exige_inscricao ? '' : ' · inscrição opcional'}</p>${botao}</div>`;
+  }).join('') || '<p class="muted">Nenhuma etapa aberta para inscrição no momento.</p>';
+}
+$('#et-lista').addEventListener('click', async ev => {
+  const ins = ev.target.dataset.inscrever, can = ev.target.dataset.cancelar;
+  if (!ins && !can) return;
+  if (can && !confirm('Cancelar sua inscrição nesta etapa?')) return;
+  ev.target.disabled = true;
+  const { error } = ins ? await sb.rpc('inscrever', { p_etapa: Number(ins) }) : await sb.rpc('cancelar_inscricao', { p_etapa: Number(can) });
+  if (error) aviso(avisoEl, msgErro(error)); else aviso(avisoEl, ins ? 'Inscrição feita!' : 'Inscrição cancelada.', 'ok');
+  carregarEtapas();
 });
 
 async function carregarPerfil() {

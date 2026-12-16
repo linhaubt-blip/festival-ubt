@@ -51,7 +51,12 @@
         <div><label>Fim</label><input id="et-fim" type="datetime-local" required></div>
         <div><button type="submit">Adicionar</button></div>
       </form>
-      <table><thead><tr><th>Nome</th><th>Início</th><th>Fim</th><th>Situação</th><th>Conta para o ranking geral</th><th></th></tr></thead><tbody id="et-lista"></tbody></table>
+      <table><thead><tr><th>Nome</th><th>Início</th><th>Fim</th><th>Situação</th><th>Conta para o ranking geral</th><th>Exige inscrição</th><th>Vagas</th><th>Inscritos</th><th></th></tr></thead><tbody id="et-lista"></tbody></table>
+      <div id="insc-box" hidden>
+        <h3 id="insc-titulo"></h3>
+        <button class="secundario" id="insc-csv" style="width:auto">Exportar inscritos (CSV)</button>
+        <table><thead><tr><th>Nome</th><th>Categoria</th><th>Inscrito em</th><th></th></tr></thead><tbody id="insc-lista"></tbody></table>
+      </div>
     </section>
 
     <!-- BOULDERS -->
@@ -149,22 +154,48 @@ $('#unidade').onchange = e => { unidade = e.target.value; $('#ver-ranking').href
 
 /* ---------- Etapas ---------- */
 async function carregarEtapas() {
-  const { data } = await sb.from('etapas').select('*').eq('unidade_id', unidade).order('inicio');
+  const { data } = await sb.from('etapas').select('*, inscricoes(count)').eq('unidade_id', unidade).order('inicio');
   const agora = Date.now();
   $('#et-lista').innerHTML = data.map(e => {
     const ini = new Date(e.inicio).getTime(), fim = new Date(e.fim).getTime(), lim = fim + 15 * 60000;
     const sit = agora < ini ? 'Ainda não começou' : agora <= fim ? 'Aberta' : agora <= lim ? 'Prazo de correção' : 'Encerrada';
     return `<tr><td>${esc(e.nome)}</td><td>${fmt(e.inicio)}</td><td>${fmt(e.fim)}</td><td>${sit}</td>
       <td><input type="checkbox" data-geral="${e.id}" ${e.conta_geral ? 'checked' : ''} style="width:22px;height:22px"></td>
+      <td><input type="checkbox" data-exige="${e.id}" ${e.exige_inscricao ? 'checked' : ''} style="width:22px;height:22px"></td>
+      <td><input type="number" min="1" placeholder="sem limite" value="${e.vagas ?? ''}" data-vagas="${e.id}" style="width:110px"></td>
+      <td class="num">${e.inscricoes[0].count} <button class="pequeno secundario" data-ver-insc="${e.id}" data-nome="${esc(e.nome)}">Ver</button></td>
       <td><button class="pequeno secundario" data-fechar="${e.id}">Encerrar agora</button> <button class="pequeno secundario" data-apagar-et="${e.id}">Apagar</button></td></tr>`;
-  }).join('') || '<tr><td colspan="6" class="muted">Nenhuma etapa.</td></tr>';
+  }).join('') || '<tr><td colspan="9" class="muted">Nenhuma etapa.</td></tr>';
 }
 $('#et-lista').onchange = async ev => {
-  const id = ev.target.dataset.geral; if (!id) return;
-  const { error } = await sb.from('etapas').update({ conta_geral: ev.target.checked }).eq('id', id);
+  const { geral, exige, vagas } = ev.target.dataset;
+  let mud, msg;
+  if (geral) { mud = { id: geral, v: { conta_geral: ev.target.checked } }; msg = ev.target.checked ? 'A etapa agora conta para o ranking geral.' : 'A etapa não conta mais para o ranking geral.'; }
+  else if (exige) { mud = { id: exige, v: { exige_inscricao: ev.target.checked } }; msg = ev.target.checked ? 'Só inscritos podem lançar nesta etapa.' : 'Qualquer escalador da unidade pode lançar nesta etapa.'; }
+  else if (vagas) { mud = { id: vagas, v: { vagas: ev.target.value ? Number(ev.target.value) : null } }; msg = 'Vagas atualizadas.'; }
+  else return;
+  const { error } = await sb.from('etapas').update(mud.v).eq('id', mud.id);
   if (error) { erro(error); return carregarEtapas(); }
-  ok(ev.target.checked ? 'A etapa agora conta para o ranking geral.' : 'A etapa não conta mais para o ranking geral.');
+  ok(msg);
 };
+let inscAtual = null, inscCache = [];
+async function verInscritos(id, nome) {
+  inscAtual = { id, nome };
+  const { data, error } = await sb.from('inscricoes').select('escalador_id, criado_em, escaladores(nome, categoria)').eq('etapa_id', id);
+  if (error) return erro(error);
+  inscCache = data.sort((a, b) => a.escaladores.nome.localeCompare(b.escaladores.nome));
+  $('#insc-box').hidden = false;
+  $('#insc-titulo').textContent = `Inscritos em ${nome} (${data.length})`;
+  $('#insc-lista').innerHTML = inscCache.map(i => `<tr><td>${esc(i.escaladores.nome)}</td><td>${CATEGORIAS[i.escaladores.categoria]}</td><td>${fmt(i.criado_em)}</td>
+    <td><button class="pequeno secundario" data-tirar-insc="${i.escalador_id}">Remover</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted">Ninguém inscrito.</td></tr>';
+}
+$('#insc-lista').onclick = async ev => {
+  const id = ev.target.dataset.tirarInsc; if (!id || !confirm('Remover esta inscrição?')) return;
+  const { error } = await sb.from('inscricoes').delete().eq('etapa_id', inscAtual.id).eq('escalador_id', id);
+  if (error) return erro(error);
+  verInscritos(inscAtual.id, inscAtual.nome); carregarEtapas();
+};
+$('#insc-csv').onclick = () => baixarCSV(`inscritos-${inscAtual.nome}.csv`, inscCache.map(i => ({ nome: i.escaladores.nome, categoria: CATEGORIAS[i.escaladores.categoria], inscrito_em: fmt(i.criado_em) })));
 $('#f-etapa').onsubmit = async ev => {
   ev.preventDefault();
   const { error } = await sb.from('etapas').insert({ unidade_id: unidade, nome: $('#et-nome').value,
@@ -173,6 +204,7 @@ $('#f-etapa').onsubmit = async ev => {
   ev.target.reset(); carregarEtapas();
 };
 $('#et-lista').onclick = async ev => {
+  if (ev.target.dataset.verInsc) return verInscritos(ev.target.dataset.verInsc, ev.target.dataset.nome);
   const f = ev.target.dataset.fechar, a = ev.target.dataset.apagarEt;
   if (f && confirm('Encerrar a etapa agora? Os escaladores ainda terão 15 minutos para corrigir.')) {
     const { error } = await sb.from('etapas').update({ fim: new Date().toISOString() }).eq('id', f); if (error) return erro(error);
