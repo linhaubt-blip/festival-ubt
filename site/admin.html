@@ -84,7 +84,12 @@
       <table><thead><tr><th>Nome</th><th>Categoria</th><th>Sexo</th><th class="num">Lançamentos</th><th></th></tr></thead><tbody id="es-lista"></tbody></table>
       <div id="es-detalhe" hidden>
         <h3 id="es-nome"></h3>
+        <p class="muted">E-mail de login: <strong id="es-email"></strong></p>
         <div class="grade">
+          <div><label>Nome</label><input id="es-nome-in" minlength="3"></div>
+          <div><label>Sexo</label><select id="es-sexo"><option value="F">Feminino</option><option value="M">Masculino</option></select></div>
+          <div><label>Nascimento</label><input id="es-nasc" type="date"></div>
+          <div><label>Código ranking semanal</label><input id="es-codigo" type="number"></div>
           <div><label>Categoria</label><select id="es-cat"></select></div>
           <div><label>Ranking adulto (Kids)</label><select id="es-cat-ad"></select></div>
           <div><label>Unidade</label><select id="es-un"></select></div>
@@ -298,6 +303,9 @@ async function abrirEscalador(id) {
   $('#es-detalhe').hidden = false;
   $('#es-nome').textContent = e.nome;
   $('#es-cat').value = e.categoria; $('#es-cat-ad').value = e.categoria_adulta || ''; $('#es-un').value = e.unidade_id;
+  $('#es-nome-in').value = e.nome; $('#es-sexo').value = e.sexo; $('#es-nasc').value = e.nascimento; $('#es-codigo').value = e.codigo_ranking ?? '';
+  $('#es-email').textContent = '…';
+  sb.rpc('admin_email_escalador', { p_id: id }).then(({ data, error }) => $('#es-email').textContent = error ? '(rode o 008_editar_cadastro.sql)' : data || '—');
   const { data: l } = await sb.from('lancamentos').select('*, boulders(codigo, cor, movimentos)').eq('escalador_id', id).order('criado_em');
   $('#es-lanc').innerHTML = l.map(x => `<tr><td>${esc(x.boulders.codigo)} ${corChip(x.boulders.cor)}</td>
     <td><select data-res="${x.id}">${Object.entries(RESULTADOS).map(([k, v]) => `<option value="${k}" ${k === x.resultado ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
@@ -313,7 +321,10 @@ async function abrirEscalador(id) {
 }
 $('#es-salvar').onclick = async () => {
   const cat = $('#es-cat').value;
+  if ($('#es-nome-in').value.trim().length < 3) return erro({ message: 'Nome muito curto.' });
   const { error } = await sb.from('escaladores').update({ categoria: cat, unidade_id: $('#es-un').value,
+    nome: $('#es-nome-in').value.trim(), sexo: $('#es-sexo').value, nascimento: $('#es-nasc').value,
+    codigo_ranking: $('#es-codigo').value ? Number($('#es-codigo').value) : null,
     categoria_adulta: ['semente', 'broto'].includes(cat) ? ($('#es-cat-ad').value || null) : null }).eq('id', escAtual.id);
   if (error) return erro(error);
   ok('Cadastro atualizado.'); abrirEscalador(escAtual.id); buscarEscaladores();
@@ -358,7 +369,7 @@ async function carregarEquipes() {
 }
 $('#eq-lista').onclick = async ev => {
   const id = ev.target.dataset.tirar; if (!id || !confirm(`Tirar ${ev.target.dataset.nome} da equipe?`)) return;
-  const { error } = await sb.from('escaladores').update({ equipe_id: null }).eq('id', id);
+  const { error } = await sb.rpc('admin_tirar_da_equipe', { p_id: id });
   if (error) return erro(error);
   carregarEquipes();
 };

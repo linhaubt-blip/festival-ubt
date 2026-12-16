@@ -79,8 +79,36 @@
       </div>
     </div>
     <div class="cartao">
-      <h2>Cadastro</h2>
-      <div id="perfil-info"></div>
+      <h2>Meu cadastro</h2>
+      <form id="f-cad">
+        <label for="c-nome">Nome completo (aparece no ranking)</label>
+        <input id="c-nome" required minlength="3" autocomplete="name">
+        <div class="linha">
+          <div><label for="c-unidade">Unidade</label><select id="c-unidade" required></select></div>
+          <div><label for="c-categoria">Categoria</label><select id="c-categoria" required></select></div>
+        </div>
+        <div id="c-adulto-box" hidden>
+          <label for="c-adulto">Também no ranking adulto?</label>
+          <select id="c-adulto"></select>
+        </div>
+        <div class="linha">
+          <div><label for="c-sexo">Sexo</label>
+            <select id="c-sexo" required><option value="F">Feminino</option><option value="M">Masculino</option></select></div>
+          <div><label for="c-nasc">Nascimento</label><input id="c-nasc" type="date" required></div>
+        </div>
+        <label for="c-codigo">Código no ranking semanal (opcional)</label>
+        <input id="c-codigo" type="number" inputmode="numeric">
+        <p class="muted" id="c-trava"></p>
+        <button type="submit">Salvar cadastro</button>
+      </form>
+    </div>
+    <div class="cartao">
+      <h2>Acesso</h2>
+      <p class="muted">E-mail de login: <strong id="c-email-atual"></strong></p>
+      <form id="f-email"><label for="c-email">Novo e-mail</label><input id="c-email" type="email" required autocomplete="email">
+        <button type="submit" class="secundario">Trocar e-mail</button></form>
+      <form id="f-senha"><label for="c-senha">Nova senha (mínimo 6 caracteres)</label><input id="c-senha" type="password" minlength="6" required autocomplete="new-password">
+        <button type="submit" class="secundario">Trocar senha</button></form>
       <a class="botao secundario" href="ranking.html">Ver ranking</a>
     </div>
   </section>
@@ -89,7 +117,7 @@
   <button data-tela="lancar" class="ativa">Lançar</button>
   <button data-tela="etapas">Etapas</button>
   <button data-tela="minhas">Minhas pontuações</button>
-  <button data-tela="perfil">Minha equipe</button>
+  <button data-tela="perfil">Equipe e cadastro</button>
 </nav>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -260,11 +288,7 @@ $('#et-lista').addEventListener('click', async ev => {
 
 async function carregarPerfil() {
   perfil = await meuPerfil();
-  const { data: un } = await sb.from('unidades').select('nome').eq('id', perfil.unidade_id).single();
-  $('#perfil-info').innerHTML = `
-    <p><strong>${esc(perfil.nome)}</strong></p>
-    <p class="muted">${esc(un.nome)} · ${CATEGORIAS[perfil.categoria]}${perfil.categoria_adulta ? ' + ' + CATEGORIAS[perfil.categoria_adulta] : ''}</p>
-    <p class="muted">Para mudar unidade ou categoria, procure a recepção.</p>`;
+  await preencherCadastro();
   if (perfil.equipe_id) {
     const { data: eq } = await sb.from('equipes').select('*').eq('id', perfil.equipe_id).single();
     const { data: membros } = await sb.rpc('minha_equipe');
@@ -282,6 +306,57 @@ async function carregarPerfil() {
     $('#eq-sem').hidden = true;
   } else { $('#eq-atual').innerHTML = ''; $('#eq-sem').hidden = false; }
 }
+let unidadesCache;
+async function preencherCadastro() {
+  if (!unidadesCache) {
+    unidadesCache = (await sb.from('unidades').select('*').order('nome')).data || [];
+    $('#c-unidade').innerHTML = unidadesCache.map(u => `<option value="${u.id}">${esc(u.nome)}</option>`).join('');
+    $('#c-categoria').innerHTML = Object.entries(CATEGORIAS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+    $('#c-adulto').innerHTML = '<option value="">Não</option>' + CATEGORIAS_ADULTAS.map(k => `<option value="${k}">Sim, em ${CATEGORIAS[k]}</option>`).join('');
+  }
+  const { count } = await sb.from('lancamentos').select('id', { count: 'exact', head: true }).eq('escalador_id', perfil.id);
+  const travado = count > 0;
+  $('#c-nome').value = perfil.nome; $('#c-unidade').value = perfil.unidade_id; $('#c-categoria').value = perfil.categoria;
+  $('#c-adulto').value = perfil.categoria_adulta || ''; $('#c-sexo').value = perfil.sexo; $('#c-nasc').value = perfil.nascimento;
+  $('#c-codigo').value = perfil.codigo_ranking ?? '';
+  ['#c-unidade', '#c-categoria', '#c-adulto', '#c-sexo'].forEach(id => $(id).disabled = travado);
+  $('#c-adulto-box').hidden = !['semente', 'broto'].includes(perfil.categoria);
+  $('#c-trava').textContent = travado
+    ? 'Você já lançou boulders: unidade, categoria e sexo só podem ser alterados pela recepção.'
+    : 'Depois do primeiro lançamento, unidade, categoria e sexo só poderão ser alterados pela recepção.';
+  const u = await usuarioAtual();
+  $('#c-email-atual').textContent = u?.email || '';
+}
+$('#c-categoria').addEventListener('change', e => {
+  $('#c-adulto-box').hidden = !['semente', 'broto'].includes(e.target.value);
+  if ($('#c-adulto-box').hidden) $('#c-adulto').value = '';
+});
+$('#f-cad').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const dados = { nome: $('#c-nome').value.trim(), nascimento: $('#c-nasc').value,
+    codigo_ranking: $('#c-codigo').value ? Number($('#c-codigo').value) : null };
+  if (!$('#c-unidade').disabled) Object.assign(dados, { unidade_id: $('#c-unidade').value, categoria: $('#c-categoria').value,
+    categoria_adulta: $('#c-adulto').value || null, sexo: $('#c-sexo').value });
+  const { error } = await sb.from('escaladores').update(dados).eq('id', perfil.id);
+  if (error) return aviso(avisoEl, msgErro(error));
+  aviso(avisoEl, 'Cadastro salvo.', 'ok');
+  await carregarPerfil();
+  $('#ola').textContent = perfil.nome.split(' ')[0];
+});
+$('#f-email').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const { error } = await sb.auth.updateUser({ email: $('#c-email').value.trim() }, { emailRedirectTo: location.origin + location.pathname.replace(/[^/]*$/, 'app.html') });
+  if (error) return aviso(avisoEl, msgErro(error));
+  aviso(avisoEl, 'Enviamos um link de confirmação. A troca só vale depois de você abrir o link (pode ser pedido nos dois e-mails).', 'ok');
+  ev.target.reset();
+});
+$('#f-senha').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const { error } = await sb.auth.updateUser({ password: $('#c-senha').value });
+  if (error) return aviso(avisoEl, msgErro(error));
+  aviso(avisoEl, 'Senha alterada.', 'ok');
+  ev.target.reset();
+});
 $('#f-eq-entrar').addEventListener('submit', async ev => {
   ev.preventDefault();
   const { error } = await sb.rpc('entrar_equipe', { p_codigo: $('#eq-codigo').value });

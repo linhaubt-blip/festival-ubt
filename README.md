@@ -93,3 +93,8 @@ Unidades cadastradas: `B` = UBT Brasília, `C` = UBT Curitiba.
 - Cada etapa tem "Exige inscrição" (padrão: sim) e "Vagas" (vazio = sem limite), editáveis no Admin > Etapas.
 - O escalador se inscreve na aba **Etapas** do app. Só inscritos lançam boulders quando a etapa exige inscrição.
 - Pode cancelar até lançar o primeiro boulder na etapa. Admin vê, exporta (CSV) e remove inscritos.
+
+## Edição de cadastro (008_editar_cadastro.sql)
+- Escalador: aba **Equipe e cadastro** no app edita nome, nascimento, código do ranking semanal, e-mail e senha. Unidade, categoria, ranking adulto e sexo podem ser mudados até o primeiro lançamento; depois, só pela recepção.
+- Admin > Escaladores > Abrir: edita todos os campos e mostra o e-mail de login.
+- A equipe só muda pelo código (o escalador não altera equipe_id diretamente).
