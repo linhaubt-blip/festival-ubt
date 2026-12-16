@@ -12,13 +12,15 @@
 <header class="topo"><img src="logo.svg" alt="UBT"><span class="titulo">Ranking</span><a href="index.html" id="link-app">Lançar</a></header>
 <main class="largo">
   <div class="abas" id="unidades"></div>
+  <div class="abas" id="etapas"></div>
   <div class="abas" id="categorias"></div>
-  <p class="muted" id="atualizado"></p>
+  <p class="muted" id="explica"></p>
   <div class="cartao"><table>
     <thead id="cab"></thead>
     <tbody id="lista"></tbody>
   </table></div>
-  <p class="muted nao-imprimir">Toque no nome de um escalador para ver os boulders que ele lançou. Atualiza sozinho a cada 30 segundos. Para TV, adicione <code>?tv=1</code> ao endereço.</p>
+  <p class="muted" id="atualizado"></p>
+  <p class="muted nao-imprimir">Toque no nome de um escalador para ver os boulders que ele lançou. Atualiza sozinho a cada 30 segundos. Para TV, adicione <code>&amp;tv=1</code> ao endereço.</p>
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -27,65 +29,96 @@
 <script>
 const qs = new URLSearchParams(location.search);
 if (qs.get('tv')) document.body.classList.add('tv');
-let unidade = qs.get('unidade'), aba = qs.get('categoria') || 'comecei_ontem', euId = null;
+let unidade = qs.get('unidade'), etapa = qs.get('etapa'), aba = qs.get('categoria') || 'comecei_ontem';
+let euId = null, logado = false, aberto = null, unidadesCache = [], etapasCache = [], timer;
 const ABAS = { ...CATEGORIAS, equipes: 'Equipes' };
 
-function desenharAbas(unidades) {
-  $('#unidades').innerHTML = unidades.map(u => `<button data-u="${u.id}" class="${u.id === unidade ? 'ativa' : ''}">${esc(u.nome)}</button>`).join('');
-  $('#categorias').innerHTML = Object.entries(ABAS).map(([k, v]) => `<button data-c="${k}" class="${k === aba ? 'ativa' : ''}">${v}</button>`).join('');
+function urlAtual() {
+  history.replaceState(null, '', `?unidade=${unidade}&etapa=${etapa}&categoria=${aba}${qs.get('tv') ? '&tv=1' : ''}`);
 }
+
+function desenharAbas() {
+  $('#unidades').innerHTML = unidadesCache.map(u => `<button data-u="${u.id}" class="${u.id === unidade ? 'ativa' : ''}">${esc(u.nome)}</button>`).join('');
+  const et = etapasCache.filter(e => e.unidade_id === unidade);
+  $('#etapas').innerHTML = (et.length ? [`<button data-e="geral" class="${etapa === 'geral' ? 'ativa' : ''}">Ranking geral</button>`] : [])
+    .concat(et.map(e => `<button data-e="${e.id}" class="${String(e.id) === etapa ? 'ativa' : ''}">${esc(e.nome)}</button>`)).join('');
+  $('#categorias').innerHTML = Object.entries(ABAS).map(([k, v]) => `<button data-c="${k}" class="${k === aba ? 'ativa' : ''}">${v}</button>`).join('');
+  $('#explica').textContent = etapa === 'geral'
+    ? (aba === 'equipes' ? 'Soma da pontuação das equipes em todas as etapas.' : 'Soma dos pontos de ranking de cada etapa (1º = 40, 2º = 37 …). Empate: soma das pontuações das etapas.')
+    : (aba === 'equipes' ? 'Pontuação das equipes nesta etapa, com handicap.' : 'Pontuação nos boulders desta etapa e os pontos de ranking que a colocação vale.');
+}
+
 document.addEventListener('click', ev => {
-  const u = ev.target.dataset.u, c = ev.target.dataset.c;
-  if (!u && !c) return;
-  if (u) unidade = u; if (c) aba = c; aberto = null;
-  history.replaceState(null, '', `?unidade=${unidade}&categoria=${aba}${qs.get('tv') ? '&tv=1' : ''}`);
-  iniciar();
+  const b = ev.target.closest('button'); if (!b) return;
+  const { u, e, c } = b.dataset;
+  if (!u && !e && !c) return;
+  if (u) { unidade = u; etapa = etapaPadrao(); }
+  if (e) etapa = e;
+  if (c) aba = c;
+  aberto = null; urlAtual(); iniciar();
 });
 
+function etapaPadrao() {
+  const et = etapasCache.filter(e => e.unidade_id === unidade);
+  if (!et.length) return 'geral';
+  const agora = Date.now();
+  const aberta = et.find(e => new Date(e.inicio) <= agora && agora <= new Date(e.fim).getTime() + 15 * 60000);
+  return aberta ? String(aberta.id) : 'geral';
+}
+
+const vazio = n => `<tr><td colspan="${n}" class="muted">Ninguém aqui ainda.</td></tr>`;
+
 async function carregar() {
+  const geral = etapa === 'geral';
   if (aba === 'equipes') {
-    const { data, error } = await sb.from('ranking_equipes').select('*').eq('unidade_id', unidade);
+    const q = geral ? sb.from('ranking_equipes').select('*').eq('unidade_id', unidade)
+                    : sb.from('ranking_equipes_etapa').select('*').eq('etapa_id', etapa);
+    const { data, error } = await q; if (error) return;
+    const linhas = data.map(r => ({ ...r, pontos: Number(r.pontos) })).sort((a, b) => b.pontos - a.pontos);
+    $('#cab').innerHTML = `<tr><th class="num">#</th><th>Equipe</th><th class="num">Integrantes</th>${geral ? '<th class="num">Etapas</th>' : ''}<th class="num">Pontos</th></tr>`;
+    $('#lista').innerHTML = linhas.map((r, i) => `<tr><td class="num">${i + 1}</td><td>${esc(r.nome)}</td><td class="num">${r.integrantes}</td>${geral ? `<td class="num">${r.etapas}</td>` : ''}<td class="num">${pts(r.pontos)}</td></tr>`).join('') || vazio(5);
+  } else if (geral) {
+    const { data, error } = await sb.from('ranking_geral').select('id, nome, pontos_ranking, pontos, etapas').eq('unidade_id', unidade).eq('ranking', aba);
     if (error) return;
-    const linhas = data.map(r => ({ ...r, pontos: Number(r.pontos) })).filter(r => r.integrantes > 0).sort((a, b) => b.pontos - a.pontos);
-    $('#cab').innerHTML = '<tr><th class="num">#</th><th>Equipe</th><th class="num">Integrantes</th><th class="num">Pontos</th></tr>';
-    $('#lista').innerHTML = linhas.map((r, i) => `<tr><td class="num">${i + 1}</td><td>${esc(r.nome)}</td><td class="num">${r.integrantes}</td><td class="num">${pts(r.pontos)}</td></tr>`).join('')
-      || '<tr><td colspan="4" class="muted">Nenhuma equipe ainda.</td></tr>';
+    const linhas = data.map(r => ({ ...r, pontos: Number(r.pontos) })).sort((a, b) => b.pontos_ranking - a.pontos_ranking || b.pontos - a.pontos);
+    let pos = 0;
+    linhas.forEach((r, i) => { const p = linhas[i - 1]; if (!p || p.pontos_ranking !== r.pontos_ranking || p.pontos !== r.pontos) pos = i + 1; r.pos = pos; });
+    $('#cab').innerHTML = '<tr><th class="num">#</th><th>Nome</th><th class="num">Etapas</th><th class="num">Soma das etapas</th><th class="num">Pontos ranking</th></tr>';
+    $('#lista').innerHTML = linhas.map(r => `<tr class="${r.id === euId ? 'eu' : ''}"><td class="num">${r.pos}</td><td><a href="#" class="nome" data-det="${r.id}">${esc(r.nome)}</a></td><td class="num">${r.etapas}</td><td class="num">${pts(r.pontos)}</td><td class="num"><strong>${r.pontos_ranking}</strong></td></tr>`).join('') || vazio(5);
   } else {
-    const { data, error } = await sb.from('ranking_individual')
-      .select('id, nome, pontos, tops_1a, tops, movimentos_sem_top').eq('unidade_id', unidade).eq('ranking', aba);
+    const { data, error } = await sb.from('ranking_etapa').select('id, nome, pontos, tops_1a, tops, movimentos_sem_top, posicao, pontos_ranking').eq('etapa_id', etapa).eq('ranking', aba).order('posicao');
     if (error) return;
-    const linhas = posicoes(ordenarRanking(data.map(r => ({ ...r, pontos: Number(r.pontos) }))));
-    $('#cab').innerHTML = '<tr><th class="num">#</th><th>Nome</th><th class="num">TOPs 1ª</th><th class="num">TOPs</th><th class="num">Pontos</th></tr>';
-    $('#lista').innerHTML = linhas.map(r => `<tr class="${r.id === euId ? 'eu' : ''}"><td class="num">${r.pos}</td><td><a href="#" class="nome" data-det="${r.id}">${esc(r.nome)}</a></td><td class="num">${r.tops_1a}</td><td class="num">${r.tops}</td><td class="num">${pts(r.pontos)}</td></tr>`).join('')
-      || '<tr><td colspan="5" class="muted">Ninguém nesta categoria ainda.</td></tr>';
-    if (aberto && linhas.some(r => r.id === aberto)) await mostrarDetalhes(aberto);
+    $('#cab').innerHTML = '<tr><th class="num">#</th><th>Nome</th><th class="num">TOPs 1ª</th><th class="num">TOPs</th><th class="num">Pontos</th><th class="num">Pontos ranking</th></tr>';
+    $('#lista').innerHTML = data.map(r => `<tr class="${r.id === euId ? 'eu' : ''}"><td class="num">${r.posicao}</td><td><a href="#" class="nome" data-det="${r.id}">${esc(r.nome)}</a></td><td class="num">${r.tops_1a}</td><td class="num">${r.tops}</td><td class="num">${pts(r.pontos)}</td><td class="num"><strong>${r.pontos_ranking}</strong></td></tr>`).join('') || vazio(6);
   }
+  if (aberto && $(`a[data-det="${aberto}"]`)) await mostrarDetalhes(aberto);
   $('#atualizado').textContent = 'Atualizado às ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
 
 // Detalhes da pontuação de um escalador (só leitura, para conferência entre os participantes)
-let aberto = null, logado = false;
 async function mostrarDetalhes(id) {
   $all('tr.detalhe').forEach(t => t.remove());
   const link = $(`a[data-det="${id}"]`); if (!link) return;
-  const linha = link.closest('tr');
   const tr = document.createElement('tr'); tr.className = 'detalhe';
-  linha.after(tr);
+  link.closest('tr').after(tr);
+  const cols = link.closest('tr').children.length - 1;
   if (!logado) {
-    tr.innerHTML = `<td></td><td colspan="4" class="muted">Para ver os boulders de cada escalador, <a href="index.html" style="color:var(--laranja)">entre com sua conta</a>.</td>`;
+    tr.innerHTML = `<td></td><td colspan="${cols}" class="muted">Para ver os boulders de cada escalador, <a href="index.html" style="color:var(--laranja)">entre com sua conta</a>.</td>`;
     return;
   }
   const { data, error } = await sb.rpc('detalhes_escalador', { p_id: id });
-  if (error) { tr.innerHTML = `<td></td><td colspan="4" class="muted">${esc(msgErro(error))}</td>`; return; }
-  const hora = d => new Date(d).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-  tr.innerHTML = `<td></td><td colspan="4"><table class="sub">
-    <thead><tr><th>Boulder</th><th>Resultado</th><th class="num">Pontos</th><th class="num">Lançado</th><th class="num">Correções</th></tr></thead>
-    <tbody>${data.map(d => `<tr>
+  if (error) { tr.innerHTML = `<td></td><td colspan="${cols}" class="muted">${esc(msgErro(error))}</td>`; return; }
+  const linhas = etapa === 'geral' ? data : data.filter(d => String(d.etapa_id) === etapa);
+  const hora = d => new Date(d).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  tr.innerHTML = `<td></td><td colspan="${cols}"><table class="sub">
+    <thead><tr>${etapa === 'geral' ? '<th>Etapa</th>' : ''}<th>Boulder</th><th>Resultado</th><th class="num">Pontos</th><th class="num">Lançado</th><th class="num">Correções</th></tr></thead>
+    <tbody>${linhas.map(d => `<tr>
+      ${etapa === 'geral' ? `<td>${esc(d.etapa || '')}</td>` : ''}
       <td>${esc(d.codigo)} <span class="muted">${corChip(d.cor)}${d.tipo !== 'normal' ? ' · ' + TIPOS[d.tipo] : ''}</span></td>
       <td>${RESULTADOS[d.resultado]}${d.resultado === 'parcial' ? ` <span class="muted">(${d.agarras} de ${d.movimentos})</span>` : ''}</td>
       <td class="num">${pts(d.pontos)}</td>
-      <td class="num">${hora(d.lancado_em)}${d.alterado_em !== d.lancado_em && new Date(d.alterado_em) - new Date(d.lancado_em) > 1000 ? `<br><span class="muted">alterado ${hora(d.alterado_em)}</span>` : ''}</td>
-      <td class="num">${d.correcoes}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Nenhum boulder lançado.</td></tr>'}</tbody>
+      <td class="num">${hora(d.lancado_em)}${new Date(d.alterado_em) - new Date(d.lancado_em) > 1000 ? `<br><span class="muted">alterado ${hora(d.alterado_em)}</span>` : ''}</td>
+      <td class="num">${d.correcoes}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Nenhum boulder lançado.</td></tr>'}</tbody>
   </table></td>`;
 }
 $('#lista').addEventListener('click', ev => {
@@ -95,9 +128,8 @@ $('#lista').addEventListener('click', ev => {
   aberto = id; mostrarDetalhes(id);
 });
 
-let timer, unidadesCache;
 async function iniciar() {
-  desenharAbas(unidadesCache);
+  desenharAbas();
   clearInterval(timer);
   await carregar();
   // um pequeno sorteio no intervalo evita que todos os celulares consultem no mesmo segundo
@@ -111,9 +143,13 @@ async function iniciar() {
     const p = await meuPerfil();
     if (p) { euId = p.id; unidade = unidade || p.unidade_id; if (!qs.get('categoria')) aba = p.categoria; $('#link-app').href = 'app.html'; }
   }
-  const { data } = await sb.from('unidades').select('*').order('nome');
-  unidadesCache = data;
-  unidade = unidade || data[0].id;
+  const [{ data: un }, { data: et }] = await Promise.all([
+    sb.from('unidades').select('*').order('nome'),
+    sb.from('etapas').select('id, unidade_id, nome, inicio, fim').order('inicio'),
+  ]);
+  unidadesCache = un; etapasCache = et || [];
+  unidade = unidade || un[0].id;
+  etapa = etapa || etapaPadrao();
   iniciar();
 })();
 </script>

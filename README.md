@@ -60,7 +60,8 @@ Unidades cadastradas: `B` = UBT Brasília, `C` = UBT Curitiba.
 
 ## Antes de cada festival
 
-1. Em `admin.html > Etapas`, crie as etapas com início e fim. Fora desse horário, ninguém lança.
+1. Em `admin.html > Etapas`, crie as etapas com início e fim. Fora desse horário, ninguém lança naquela etapa.
+   Cada boulder pertence a uma etapa (escolhida na aba Boulders).
    Depois do fim, o escalador tem **15 minutos** para corrigir; depois, só a organização altera.
 2. Em `admin.html > Boulders`, cadastre os boulders. O código (ex.: `B-472`) é gerado sozinho.
    Fit e Módulo no chão: use "Liberado a partir de" com o horário da bateria da tarde de sábado.
@@ -72,11 +73,13 @@ Unidades cadastradas: `B` = UBT Brasília, `C` = UBT Curitiba.
 - TOP na 1ª tentativa: pontos do TOP + 10%.
 - TOP na 2ª tentativa: pontos do TOP − 1.
 - Sem TOP: agarras alcançadas × (pontos do TOP ÷ movimentos do boulder).
-- Desempate: TOPs na 1ª, depois total de TOPs, depois movimentos nos boulders sem TOP.
+- Desempate na etapa: TOPs na 1ª, depois total de TOPs, depois movimentos nos boulders sem TOP.
+- A colocação em cada etapa, por categoria, vale pontos de ranking (1º = 40, 2º = 37 … 20º = 1; tabela `pontos_colocacao`).
+  O Ranking Geral soma esses pontos; empate é desfeito pela soma das pontuações das etapas.
 - O ranking mostra 2 casas decimais; o banco guarda o valor completo.
 - Boulders Kids só podem ser lançados por Semente e Broto e não contam no ranking adulto.
   No ranking Kids contam todos os boulders da criança.
-- Equipes (até 5 pessoas da mesma unidade): soma da pontuação adulta de cada integrante com o handicap do regulamento.
+- Equipes (até 5 pessoas da mesma unidade): em cada etapa, soma da pontuação adulta de cada integrante com o handicap do regulamento; o geral soma as etapas.
 - Se a organização mudar os pontos ou movimentos de um boulder, os lançamentos dele são recalculados.
 
 ## Segurança

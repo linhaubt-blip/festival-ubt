@@ -48,7 +48,7 @@
   <!-- Minhas pontuações -->
   <section id="tela-minhas" hidden>
     <div class="cartao">
-      <div class="total"><span>Total</span><strong id="m-total">0,00</strong></div>
+      <div class="total"><span>Pontos de ranking (geral)</span><strong id="m-total">0</strong></div>
       <p class="muted" id="m-pos"></p>
     </div>
     <div id="m-prazo" class="aviso info" hidden></div>
@@ -166,41 +166,45 @@ $('#f-lancar').addEventListener('submit', async ev => {
 });
 
 async function carregarMinhas() {
-  const { data: lanc, error } = await sb.from('lancamentos')
-    .select('id, resultado, agarras, pontos, atualizado_em, boulders(codigo, cor, tipo, movimentos)')
-    .eq('escalador_id', perfil.id).order('atualizado_em', { ascending: false });
+  const [{ data: lanc, error }, { data: etapas }] = await Promise.all([
+    sb.from('lancamentos').select('id, resultado, agarras, pontos, atualizado_em, boulders(codigo, cor, tipo, movimentos, etapa_id)')
+      .eq('escalador_id', perfil.id),
+    sb.from('etapas').select('*').eq('unidade_id', perfil.unidade_id).order('inicio'),
+  ]);
   if (error) return aviso(avisoEl, msgErro(error));
-  const total = lanc.filter(l => ['semente', 'broto'].includes(perfil.categoria) || l.boulders.tipo !== 'kids')
-    .reduce((s, l) => s + Number(l.pontos), 0);
-  $('#m-total').textContent = pts(total);
-  $('#m-lista').innerHTML = lanc.length ? lanc.map(l => `
+  const conta = l => ['semente', 'broto'].includes(perfil.categoria) || l.boulders.tipo !== 'kids';
+  const agora = Date.now();
+  const aberta = e => agora >= new Date(e.inicio) && agora <= new Date(e.fim).getTime() + 15 * 60000;
+  const linha = l => `
     <tr>
       <td>${esc(l.boulders.codigo)}<br><span class="muted">${corChip(l.boulders.cor)}</span></td>
       <td>${RESULTADOS[l.resultado]}${l.resultado === 'parcial' ? `<br><span class="muted">${l.agarras} de ${l.boulders.movimentos} agarras</span>` : ''}</td>
       <td class="num">${pts(l.pontos)}</td>
-      <td><button class="pequeno secundario" data-editar="${esc(l.boulders.codigo)}">Editar</button>
-          <button class="pequeno secundario" data-apagar="${l.id}" data-cod="${esc(l.boulders.codigo)}">Apagar</button></td>
-    </tr>`).join('') : '<tr><td colspan="4" class="muted">Nenhum boulder lançado ainda.</td></tr>';
+      <td>${l.aberta ? `<button class="pequeno secundario" data-editar="${esc(l.boulders.codigo)}">Editar</button>
+          <button class="pequeno secundario" data-apagar="${l.id}" data-cod="${esc(l.boulders.codigo)}">Apagar</button>` : '<span class="muted">fechado</span>'}</td>
+    </tr>`;
+  let html = '';
+  const { data: minhasEtapas } = await sb.from('ranking_etapa').select('etapa_id, posicao, pontos_ranking').eq('id', perfil.id).eq('ranking', perfil.categoria);
+  for (const e of (etapas || []).slice().reverse()) {
+    const ls = lanc.filter(l => l.boulders.etapa_id === e.id).sort((a, b) => a.boulders.codigo.localeCompare(b.boulders.codigo));
+    if (!ls.length && !aberta(e)) continue;
+    const ab = aberta(e); ls.forEach(l => l.aberta = ab);
+    const tot = ls.filter(conta).reduce((s, l) => s + Number(l.pontos), 0);
+    const me = (minhasEtapas || []).find(m => m.etapa_id === e.id);
+    html += `<tr><td colspan="4" style="padding-top:16px"><strong style="color:var(--laranja)">${esc(e.nome)}</strong>
+      <span class="muted"> · ${pts(tot)} pontos${me ? ` · ${me.posicao}º lugar · ${me.pontos_ranking} pts de ranking` : ''}${ab ? ` · aberta até ${new Date(new Date(e.fim).getTime() + 15 * 60000).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : ''}</span></td></tr>`
+      + (ls.map(linha).join('') || '<tr><td colspan="4" class="muted">Nenhum boulder lançado nesta etapa.</td></tr>');
+  }
+  $('#m-lista').innerHTML = html || '<tr><td colspan="4" class="muted">Nenhum boulder lançado ainda.</td></tr>';
 
-  // posição no ranking da categoria
-  const { data: rk } = await sb.from('ranking_individual')
-    .select('id, pontos, tops_1a, tops, movimentos_sem_top')
+  // Ranking geral
+  const { data: rk } = await sb.from('ranking_geral').select('id, pontos_ranking, pontos')
     .eq('unidade_id', perfil.unidade_id).eq('ranking', perfil.categoria);
-  if (rk) {
-    const eu = posicoes(ordenarRanking(rk.map(r => ({ ...r, pontos: Number(r.pontos) })))).find(r => r.id === perfil.id);
-    $('#m-pos').textContent = eu ? `${eu.pos}º lugar de ${rk.length} em ${CATEGORIAS[perfil.categoria]}` : '';
-  }
-
-  // prazo
-  const { data: et } = await sb.from('etapas').select('*').eq('unidade_id', perfil.unidade_id).order('inicio', { ascending: false }).limit(1);
-  const e = et?.[0];
-  if (e) {
-    const limite = new Date(new Date(e.fim).getTime() + 15 * 60000);
-    $('#m-prazo').hidden = false;
-    $('#m-prazo').textContent = new Date() < limite
-      ? `Você pode corrigir seus lançamentos até ${limite.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}.`
-      : 'O prazo de correção terminou. Para alterar algo, procure a recepção.';
-  }
+  const ord = (rk || []).map(r => ({ ...r, pontos: Number(r.pontos) })).sort((a, b) => b.pontos_ranking - a.pontos_ranking || b.pontos - a.pontos);
+  const i = ord.findIndex(r => r.id === perfil.id);
+  $('#m-total').textContent = i >= 0 ? ord[i].pontos_ranking : '0';
+  $('#m-pos').textContent = i >= 0 ? `Ranking geral: ${i + 1}º lugar de ${ord.length} em ${CATEGORIAS[perfil.categoria]}` : 'Você ainda não aparece no ranking geral.';
+  $('#m-prazo').hidden = true;
 }
 
 $('#m-lista').addEventListener('click', async ev => {

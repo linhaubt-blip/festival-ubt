@@ -56,6 +56,7 @@
     <!-- BOULDERS -->
     <section data-sec="boulders" class="cartao" hidden>
       <h2>Boulders</h2>
+      <div class="grade"><div><label>Etapa</label><select id="b-etapa"></select></div></div>
       <form id="f-boulder" class="grade">
         <div><label>Tipo</label><select id="b-tipo"></select></div>
         <div><label>Cor</label><select id="b-cor"></select></div>
@@ -65,7 +66,7 @@
         <div><label>Quantos iguais</label><input id="b-qtd" type="number" min="1" max="50" value="1"></div>
         <div><button type="submit">Cadastrar</button></div>
       </form>
-      <p class="muted">O código é gerado sozinho. Pontos do TOP vêm da cor; nos desafios, ajuste se precisar.</p>
+      <p class="muted">Os boulders cadastrados entram na etapa escolhida acima. O código é gerado sozinho. Pontos do TOP vêm da cor; nos desafios, ajuste se precisar.</p>
       <button class="secundario" id="b-imprimir" style="width:auto">Imprimir adesivos com os códigos</button>
       <table><thead><tr><th>Código</th><th>Tipo</th><th>Cor</th><th class="num">TOP</th><th class="num">Movs</th><th class="num">Lançamentos</th><th>Ativo</th><th></th></tr></thead><tbody id="b-lista"></tbody></table>
     </section>
@@ -173,10 +174,16 @@ function sugerirPontos() {
   if (p) $('#b-pts').value = p;
 }
 $('#b-tipo').onchange = $('#b-cor').onchange = sugerirPontos; sugerirPontos();
+$('#b-etapa').onchange = carregarBoulders;
 
 let bouldersCache = [];
 async function carregarBoulders() {
-  const { data, error } = await sb.from('boulders').select('*, lancamentos(count)').eq('unidade_id', unidade).order('criado_em', { ascending: false });
+  const { data: ets } = await sb.from('etapas').select('id, nome').eq('unidade_id', unidade).order('inicio');
+  const atual = $('#b-etapa').value;
+  $('#b-etapa').innerHTML = (ets || []).map(e => `<option value="${e.id}">${esc(e.nome)}</option>`).join('') || '<option value="">Crie uma etapa primeiro</option>';
+  if (atual && ets.some(e => String(e.id) === atual)) $('#b-etapa').value = atual; else if (ets.length) $('#b-etapa').value = ets[ets.length - 1].id;
+  if (!$('#b-etapa').value) { bouldersCache = []; $('#b-lista').innerHTML = '<tr><td colspan="8" class="muted">Cadastre uma etapa na aba Etapas.</td></tr>'; return; }
+  const { data, error } = await sb.from('boulders').select('*, lancamentos(count)').eq('etapa_id', $('#b-etapa').value).order('criado_em', { ascending: false });
   if (error) return erro(error);
   bouldersCache = data;
   $('#b-lista').innerHTML = data.map(b => `<tr>
@@ -191,7 +198,8 @@ async function carregarBoulders() {
 $('#f-boulder').onsubmit = async ev => {
   ev.preventDefault();
   const desde = $('#b-desde').value ? new Date($('#b-desde').value).toISOString() : null;
-  const linha = { unidade_id: unidade, tipo: $('#b-tipo').value, cor: $('#b-cor').value,
+  if (!$('#b-etapa').value) return aviso(avisoEl, 'Crie uma etapa primeiro.');
+  const linha = { unidade_id: unidade, etapa_id: Number($('#b-etapa').value), tipo: $('#b-tipo').value, cor: $('#b-cor').value,
     pontos_top: Number($('#b-pts').value), movimentos: Number($('#b-movs').value), disponivel_desde: desde };
   const n = Number($('#b-qtd').value) || 1;
   const { data, error } = await sb.from('boulders').insert(Array.from({ length: n }, () => ({ ...linha }))).select('codigo');
@@ -214,7 +222,7 @@ $('#b-lista').onclick = async ev => {
 };
 $('#b-imprimir').onclick = () => {
   $('#etiquetas').innerHTML = bouldersCache.filter(b => b.ativo).map(b =>
-    `<div class="etiqueta">FESTIVAL UBT<b>${esc(b.codigo)}</b>${CORES[b.cor].nome} · ${TIPOS[b.tipo]} · ${b.movimentos} movs</div>`).join('');
+    `<div class="etiqueta">${esc($('#b-etapa').selectedOptions[0]?.text || 'FESTIVAL UBT')}<b>${esc(b.codigo)}</b>${CORES[b.cor].nome} · ${TIPOS[b.tipo]} · ${b.movimentos} movs</div>`).join('');
   window.print();
 };
 
@@ -311,12 +319,21 @@ $('#x-lanc').onclick = async () => {
     agarras: l.agarras ?? '', movimentos: l.boulders.movimentos, pontos: String(l.pontos).replace('.', ','), lancado_em: fmt(l.criado_em), alterado_em: fmt(l.atualizado_em) })));
 };
 $('#x-rank').onclick = async () => {
-  const { data, error } = await sb.from('ranking_individual').select('id, nome, ranking, pontos, tops_1a, tops, movimentos_sem_top').eq('unidade_id', unidade);
+  const [{ data: et, error }, { data: ge }, { data: ets }] = await Promise.all([
+    sb.from('ranking_etapa').select('etapa_id, nome, ranking, posicao, pontos, tops_1a, tops, movimentos_sem_top, pontos_ranking').eq('unidade_id', unidade),
+    sb.from('ranking_geral').select('nome, ranking, pontos_ranking, pontos, etapas').eq('unidade_id', unidade),
+    sb.from('etapas').select('id, nome').eq('unidade_id', unidade),
+  ]);
   if (error) return erro(error);
+  const nomeEt = Object.fromEntries(ets.map(e => [e.id, e.nome]));
   const linhas = [];
   for (const cat of Object.keys(CATEGORIAS)) {
-    posicoes(ordenarRanking(data.filter(r => r.ranking === cat).map(r => ({ ...r, pontos: Number(r.pontos) }))))
-      .forEach(r => linhas.push({ categoria: CATEGORIAS[cat], posicao: r.pos, nome: r.nome, pontos: pts(r.pontos), tops_1a: r.tops_1a, tops: r.tops, movimentos_sem_top: r.movimentos_sem_top }));
+    const g = ge.filter(r => r.ranking === cat).map(r => ({ ...r, pontos: Number(r.pontos) })).sort((a, b) => b.pontos_ranking - a.pontos_ranking || b.pontos - a.pontos);
+    g.forEach((r, i) => linhas.push({ quadro: 'Ranking geral', categoria: CATEGORIAS[cat], posicao: i + 1, nome: r.nome, pontos_ranking: r.pontos_ranking, pontuacao: pts(r.pontos), etapas: r.etapas, tops_1a: '', tops: '' }));
+  }
+  for (const e of ets) for (const cat of Object.keys(CATEGORIAS)) {
+    et.filter(r => r.etapa_id === e.id && r.ranking === cat).sort((a, b) => a.posicao - b.posicao)
+      .forEach(r => linhas.push({ quadro: nomeEt[e.id], categoria: CATEGORIAS[cat], posicao: r.posicao, nome: r.nome, pontos_ranking: r.pontos_ranking, pontuacao: pts(r.pontos), etapas: '', tops_1a: r.tops_1a, tops: r.tops }));
   }
   baixarCSV(`ranking-${unidade}-${hoje()}.csv`, linhas);
 };
