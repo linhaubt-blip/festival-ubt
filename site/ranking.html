@@ -29,9 +29,10 @@
 <script>
 const qs = new URLSearchParams(location.search);
 if (qs.get('tv')) document.body.classList.add('tv');
-let unidade = qs.get('unidade'), etapa = qs.get('etapa'), aba = qs.get('categoria') || 'comecei_ontem';
+let unidade = qs.get('unidade'), etapa = qs.get('etapa'), aba = qs.get('categoria');
 let euId = null, logado = false, aberto = null, unidadesCache = [], etapasCache = [], timer;
-const ABAS = { ...CATEGORIAS, equipes: 'Equipes', boulders: 'Boulders' };
+const ABAS = { ...Object.fromEntries(Object.entries(RANKINGS).map(([k, v]) => [k, v.nome])), equipes: 'Equipes', boulders: 'Boulders' };
+if (!ABAS[aba]) aba = Object.keys(RANKINGS)[0];
 
 function urlAtual() {
   history.replaceState(null, '', `?unidade=${unidade}&etapa=${etapa}&categoria=${aba}${qs.get('tv') ? '&tv=1' : ''}`);
@@ -92,7 +93,7 @@ async function carregar() {
     $('#cab').innerHTML = `<tr><th class="num">#</th><th>Equipe</th><th class="num">Integrantes</th>${geral ? '<th class="num">Etapas</th>' : ''}<th class="num">Pontos</th></tr>`;
     $('#lista').innerHTML = linhas.map((r, i) => `<tr><td class="num">${i + 1}</td><td>${esc(r.nome)}</td><td class="num">${r.integrantes}</td>${geral ? `<td class="num">${r.etapas}</td>` : ''}<td class="num">${pts(r.pontos)}</td></tr>`).join('') || vazio(5);
   } else if (geral) {
-    const { data, error } = await sb.from('ranking_geral').select('id, nome, pontos_ranking, pontos, etapas').eq('unidade_id', unidade).eq('ranking', aba);
+    const { data, error } = await filtroRanking(sb.from('ranking_geral').select('id, nome, pontos_ranking, pontos, etapas').eq('unidade_id', unidade), aba);
     if (error) return;
     const linhas = data.map(r => ({ ...r, pontos: Number(r.pontos) })).sort((a, b) => b.pontos_ranking - a.pontos_ranking || b.pontos - a.pontos);
     let pos = 0;
@@ -100,7 +101,7 @@ async function carregar() {
     $('#cab').innerHTML = '<tr><th class="num">#</th><th>Nome</th><th class="num">Etapas</th><th class="num">Soma das etapas</th><th class="num">Pontos ranking</th></tr>';
     $('#lista').innerHTML = linhas.map(r => `<tr class="${r.id === euId ? 'eu' : ''}"><td class="num">${r.pos}</td><td><a href="#" class="nome" data-det="${r.id}">${esc(r.nome)}</a></td><td class="num">${r.etapas}</td><td class="num">${pts(r.pontos)}</td><td class="num"><strong>${r.pontos_ranking}</strong></td></tr>`).join('') || vazio(5);
   } else {
-    const { data, error } = await sb.from('ranking_etapa').select('id, nome, pontos, tops_1a, tops, movimentos_sem_top, posicao, pontos_ranking').eq('etapa_id', etapa).eq('ranking', aba).order('posicao');
+    const { data, error } = await filtroRanking(sb.from('ranking_etapa').select('id, nome, pontos, tops_1a, tops, movimentos_sem_top, posicao, pontos_ranking').eq('etapa_id', etapa), aba).order('posicao');
     if (error) return;
     $('#cab').innerHTML = '<tr><th class="num">#</th><th>Nome</th><th class="num">TOPs 1ª</th><th class="num">TOPs</th><th class="num">Pontos</th><th class="num">Pontos ranking</th></tr>';
     $('#lista').innerHTML = data.map(r => `<tr class="${r.id === euId ? 'eu' : ''}"><td class="num">${r.posicao}</td><td><a href="#" class="nome" data-det="${r.id}">${esc(r.nome)}</a></td><td class="num">${r.tops_1a}</td><td class="num">${r.tops}</td><td class="num">${pts(r.pontos)}</td><td class="num"><strong>${r.pontos_ranking}</strong></td></tr>`).join('') || vazio(6);
@@ -180,7 +181,7 @@ async function iniciar() {
   logado = !!u;
   if (u) {
     const p = await meuPerfil();
-    if (p) { euId = p.id; unidade = unidade || p.unidade_id; if (!qs.get('categoria')) aba = p.categoria; $('#link-app').href = 'app.html'; }
+    if (p) { euId = p.id; unidade = unidade || p.unidade_id; if (!qs.get('categoria')) aba = chaveRanking(p.categoria, p.sexo); $('#link-app').href = 'app.html'; }
   }
   const [{ data: un }, { data: et }] = await Promise.all([
     sb.from('unidades').select('*').order('nome'),

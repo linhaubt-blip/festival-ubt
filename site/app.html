@@ -224,7 +224,7 @@ async function carregarMinhas() {
           <button class="pequeno secundario" data-apagar="${l.id}" data-cod="${esc(l.boulders.codigo)}">Apagar</button>` : '<span class="muted">fechado</span>'}</td>
     </tr>`;
   let html = '';
-  const { data: minhasEtapas } = await sb.from('ranking_etapa').select('etapa_id, posicao, pontos_ranking').eq('id', perfil.id).eq('ranking', perfil.categoria);
+  const { data: minhasEtapas } = await filtroRanking(sb.from('ranking_etapa').select('etapa_id, posicao, pontos_ranking').eq('id', perfil.id), chaveRanking(perfil.categoria, perfil.sexo));
   for (const e of (etapas || []).slice().reverse()) {
     const ls = lanc.filter(l => l.boulders.etapa_id === e.id).sort((a, b) => a.boulders.codigo.localeCompare(b.boulders.codigo));
     if (!ls.length && !aberta(e)) continue;
@@ -238,12 +238,12 @@ async function carregarMinhas() {
   $('#m-lista').innerHTML = html || '<tr><td colspan="4" class="muted">Nenhum boulder lançado ainda.</td></tr>';
 
   // Ranking geral
-  const { data: rk } = await sb.from('ranking_geral').select('id, pontos_ranking, pontos')
-    .eq('unidade_id', perfil.unidade_id).eq('ranking', perfil.categoria);
+  const { data: rk } = await filtroRanking(sb.from('ranking_geral').select('id, pontos_ranking, pontos')
+    .eq('unidade_id', perfil.unidade_id), chaveRanking(perfil.categoria, perfil.sexo));
   const ord = (rk || []).map(r => ({ ...r, pontos: Number(r.pontos) })).sort((a, b) => b.pontos_ranking - a.pontos_ranking || b.pontos - a.pontos);
   const i = ord.findIndex(r => r.id === perfil.id);
   $('#m-total').textContent = i >= 0 ? ord[i].pontos_ranking : '0';
-  $('#m-pos').textContent = i >= 0 ? `Ranking geral: ${i + 1}º lugar de ${ord.length} em ${CATEGORIAS[perfil.categoria]}` : 'Você ainda não aparece no ranking geral.';
+  $('#m-pos').textContent = i >= 0 ? `Ranking geral: ${i + 1}º lugar de ${ord.length} em ${RANKINGS[chaveRanking(perfil.categoria, perfil.sexo)].nome}` : 'Você ainda não aparece no ranking geral.';
   $('#m-prazo').hidden = true;
 }
 

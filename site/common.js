@@ -11,6 +11,19 @@ const CATEGORIAS = {
 };
 const CATEGORIAS_ADULTAS = ['comecei_ontem', 'ja_sou_da_galera', 'sapatilha_de_ouro'];
 
+// Rankings: categorias adultas separadas em masculino e feminino; Semente e Broto são únicos.
+// Chave: 'comecei_ontem.M', 'comecei_ontem.F', ..., 'semente', 'broto'. divisao = 'M' | 'F' | 'U'.
+const RANKINGS = {};
+for (const [cat, nome] of Object.entries(CATEGORIAS)) {
+  if (CATEGORIAS_ADULTAS.includes(cat)) {
+    RANKINGS[cat + '.M'] = { cat, div: 'M', nome: nome + ' · Masculino' };
+    RANKINGS[cat + '.F'] = { cat, div: 'F', nome: nome + ' · Feminino' };
+  } else RANKINGS[cat] = { cat, div: 'U', nome };
+}
+function chaveRanking(cat, sexo) { return CATEGORIAS_ADULTAS.includes(cat) ? cat + '.' + sexo : cat; }
+// aplica o filtro de um ranking numa consulta às views ranking_etapa / ranking_geral
+function filtroRanking(q, chave) { const r = RANKINGS[chave]; return q.eq('ranking', r.cat).eq('divisao', r.div); }
+
 const CORES = {
   branco: { nome: 'Branco', hex: '#f4f4f4', pts: 15 },
   amarelo: { nome: 'Amarelo', hex: '#f5d327', pts: 20 },

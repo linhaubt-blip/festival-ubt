@@ -106,3 +106,8 @@ Unidades cadastradas: `B` = UBT Brasília, `C` = UBT Curitiba.
 ## Estatísticas dos boulders (009_estatisticas_boulders.sql)
 - Ranking > aba **Boulders**: TOPs, TOP na 1ª, TOP na 2ª e sem TOP de cada boulder (da etapa escolhida, ou de todas em "Ranking geral"). Público.
 - Tocar no código mostra quem lançou (só para quem está logado).
+
+## Ranking por sexo (010_ranking_por_sexo.sql)
+- Comecei ontem, Já sou da galera e Sapatilha de ouro têm ranking Masculino e Feminino separados (posição, pontos de colocação e geral). Semente e Broto seguem únicos.
+- As views ranking_etapa e ranking_geral ganharam a coluna `divisao` ('M', 'F' ou 'U'). O site filtra por categoria + divisão (RANKINGS em common.js).
+- Equipes não mudam: continuam somando todos os integrantes com o handicap.

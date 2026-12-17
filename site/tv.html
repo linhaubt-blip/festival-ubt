@@ -123,14 +123,14 @@ async function buscar(quadro, cat) {
              linhas: l.map(r => [r.pos, r.nome, r.integrantes, pts(r.pontos)]) };
   }
   if (geral) {
-    const { data, error } = await sb.from('ranking_geral').select('nome, pontos_ranking, pontos, etapas').eq('unidade_id', opts.unidade).eq('ranking', cat);
+    const { data, error } = await filtroRanking(sb.from('ranking_geral').select('nome, pontos_ranking, pontos, etapas').eq('unidade_id', opts.unidade), cat);
     if (error) throw error;
     const l = data.map(r => ({ ...r, pontos: Number(r.pontos) })).sort((a, b) => b.pontos_ranking - a.pontos_ranking || b.pontos - a.pontos);
     let pos = 0; l.forEach((r, i) => { const p = l[i - 1]; if (!p || p.pontos_ranking !== r.pontos_ranking || p.pontos !== r.pontos) pos = i + 1; r.pos = pos; });
     return { cab: ['#', 'Nome', 'Etapas', 'Soma das etapas', 'Pontos ranking'], num: [0, 2, 3, 4], forte: 4,
              linhas: l.map(r => [r.pos, r.nome, r.etapas, pts(r.pontos), r.pontos_ranking]) };
   }
-  const { data, error } = await sb.from('ranking_etapa').select('nome, pontos, tops_1a, tops, posicao, pontos_ranking').eq('etapa_id', quadro).eq('ranking', cat).order('posicao');
+  const { data, error } = await filtroRanking(sb.from('ranking_etapa').select('nome, pontos, tops_1a, tops, posicao, pontos_ranking').eq('etapa_id', quadro), cat).order('posicao');
   if (error) throw error;
   return { cab: ['#', 'Nome', 'TOPs 1ª', 'TOPs', 'Pontos', 'Pontos ranking'], num: [0, 2, 3, 4, 5], forte: 4,
            linhas: data.map(r => [r.posicao, r.nome, r.tops_1a, r.tops, pts(r.pontos), r.pontos_ranking]) };
@@ -170,7 +170,7 @@ async function comecar() {
   document.body.classList.add('show');
   rodando = true;
   pedirWakeLock();
-  const cats = [...Object.keys(CATEGORIAS), ...(opts.equipes ? ['equipes'] : [])];
+  const cats = [...Object.keys(RANKINGS), ...(opts.equipes ? ['equipes'] : [])];
   const nomeUn = unidades.find(u => u.id === opts.unidade)?.nome || opts.unidade;
   let i = 0, vaziasSeguidas = 0;
   while (rodando) {
@@ -188,7 +188,7 @@ async function comecar() {
     await new Promise(r => setTimeout(r, 600));
     rolo.style.transform = 'translateY(0)';
     rolo.innerHTML = desenhar(tabela);
-    $('#v-cat').textContent = cat === 'equipes' ? 'Equipes' : CATEGORIAS[cat];
+    $('#v-cat').textContent = cat === 'equipes' ? 'Equipes' : RANKINGS[cat].nome;
     $('#v-quadro').textContent = `${nomeUn} · ${nomeQuadro(quadro)}`;
     $('#v-pontos').innerHTML = cats.map(c => `<span class="${c === cat ? 'ativo' : ''}"></span>`).join('');
     $('#v-info').textContent = tabela.linhas.length ? `${tabela.linhas.length} ${cat === 'equipes' ? 'equipes' : 'escaladores'}` : '';

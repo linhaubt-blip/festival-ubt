@@ -429,20 +429,20 @@ $('#x-lanc').onclick = async () => {
 };
 $('#x-rank').onclick = async () => {
   const [{ data: et, error }, { data: ge }, { data: ets }] = await Promise.all([
-    sb.from('ranking_etapa').select('etapa_id, nome, ranking, posicao, pontos, tops_1a, tops, movimentos_sem_top, pontos_ranking').eq('unidade_id', unidade),
-    sb.from('ranking_geral').select('nome, ranking, pontos_ranking, pontos, etapas').eq('unidade_id', unidade),
+    sb.from('ranking_etapa').select('etapa_id, nome, ranking, divisao, posicao, pontos, tops_1a, tops, movimentos_sem_top, pontos_ranking').eq('unidade_id', unidade),
+    sb.from('ranking_geral').select('nome, ranking, divisao, pontos_ranking, pontos, etapas').eq('unidade_id', unidade),
     sb.from('etapas').select('id, nome').eq('unidade_id', unidade),
   ]);
   if (error) return erro(error);
   const nomeEt = Object.fromEntries(ets.map(e => [e.id, e.nome]));
   const linhas = [];
-  for (const cat of Object.keys(CATEGORIAS)) {
-    const g = ge.filter(r => r.ranking === cat).map(r => ({ ...r, pontos: Number(r.pontos) })).sort((a, b) => b.pontos_ranking - a.pontos_ranking || b.pontos - a.pontos);
-    g.forEach((r, i) => linhas.push({ quadro: 'Ranking geral', categoria: CATEGORIAS[cat], posicao: i + 1, nome: r.nome, pontos_ranking: r.pontos_ranking, pontuacao: pts(r.pontos), etapas: r.etapas, tops_1a: '', tops: '' }));
+  for (const [cat, rk] of Object.entries(RANKINGS)) {
+    const g = ge.filter(r => r.ranking === rk.cat && r.divisao === rk.div).map(r => ({ ...r, pontos: Number(r.pontos) })).sort((a, b) => b.pontos_ranking - a.pontos_ranking || b.pontos - a.pontos);
+    g.forEach((r, i) => linhas.push({ quadro: 'Ranking geral', categoria: rk.nome, posicao: i + 1, nome: r.nome, pontos_ranking: r.pontos_ranking, pontuacao: pts(r.pontos), etapas: r.etapas, tops_1a: '', tops: '' }));
   }
-  for (const e of ets) for (const cat of Object.keys(CATEGORIAS)) {
-    et.filter(r => r.etapa_id === e.id && r.ranking === cat).sort((a, b) => a.posicao - b.posicao)
-      .forEach(r => linhas.push({ quadro: nomeEt[e.id], categoria: CATEGORIAS[cat], posicao: r.posicao, nome: r.nome, pontos_ranking: r.pontos_ranking, pontuacao: pts(r.pontos), etapas: '', tops_1a: r.tops_1a, tops: r.tops }));
+  for (const e of ets) for (const [cat, rk] of Object.entries(RANKINGS)) {
+    et.filter(r => r.etapa_id === e.id && r.ranking === rk.cat && r.divisao === rk.div).sort((a, b) => a.posicao - b.posicao)
+      .forEach(r => linhas.push({ quadro: nomeEt[e.id], categoria: rk.nome, posicao: r.posicao, nome: r.nome, pontos_ranking: r.pontos_ranking, pontuacao: pts(r.pontos), etapas: '', tops_1a: r.tops_1a, tops: r.tops }));
   }
   baixarCSV(`ranking-${unidade}-${hoje()}.csv`, linhas);
 };
