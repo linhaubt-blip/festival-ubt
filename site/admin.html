@@ -95,6 +95,8 @@
           <div><label>Unidade</label><select id="es-un"></select></div>
           <div><button id="es-salvar">Salvar cadastro</button></div>
         </div>
+        <h3>Inscrições em etapas</h3>
+        <table><thead><tr><th>Etapa</th><th>Período</th><th>Situação</th><th></th></tr></thead><tbody id="es-insc"></tbody></table>
         <h3>Lançamentos</h3>
         <table><thead><tr><th>Boulder</th><th>Resultado</th><th class="num">Agarras</th><th class="num">Pontos</th><th></th></tr></thead><tbody id="es-lanc"></tbody></table>
         <form id="f-es-add" class="grade" style="margin-top:10px">
@@ -297,11 +299,35 @@ async function buscarEscaladores() {
 }
 $('#es-lista').onclick = ev => { if (ev.target.dataset.ver) abrirEscalador(ev.target.dataset.ver); };
 
+async function carregarInscricoesEsc(e) {
+  const [{ data: et }, { data: ins }] = await Promise.all([
+    sb.from('etapas').select('id, nome, inicio, fim').eq('unidade_id', e.unidade_id).order('inicio'),
+    sb.from('inscricoes').select('etapa_id').eq('escalador_id', e.id),
+  ]);
+  const minhas = new Set((ins || []).map(i => i.etapa_id));
+  $('#es-insc').innerHTML = (et || []).map(x => `<tr><td>${esc(x.nome)}</td><td>${fmt(x.inicio)} a ${fmt(x.fim)}</td>
+    <td>${minhas.has(x.id) ? '<strong style="color:var(--ok)">Inscrito</strong>' : '<span class="muted">Não inscrito</span>'}</td>
+    <td>${minhas.has(x.id) ? `<button class="pequeno secundario" data-desinsc="${x.id}">Remover</button>` : `<button class="pequeno" data-insc="${x.id}">Inscrever</button>`}</td></tr>`).join('')
+    || '<tr><td colspan="4" class="muted">Nenhuma etapa nesta unidade.</td></tr>';
+}
+$('#es-insc').onclick = async ev => {
+  const i = ev.target.dataset.insc, d = ev.target.dataset.desinsc;
+  if (!i && !d) return;
+  if (d && !confirm('Remover a inscrição deste escalador nesta etapa?')) return;
+  const { error } = i
+    ? await sb.from('inscricoes').insert({ etapa_id: Number(i), escalador_id: escAtual.id })
+    : await sb.from('inscricoes').delete().eq('etapa_id', d).eq('escalador_id', escAtual.id);
+  if (error) return erro(error);
+  ok(i ? 'Escalador inscrito na etapa.' : 'Inscrição removida.');
+  carregarInscricoesEsc(escAtual);
+};
+
 async function abrirEscalador(id) {
   const { data: e } = await sb.from('escaladores').select('*').eq('id', id).single();
   escAtual = e;
   $('#es-detalhe').hidden = false;
   $('#es-nome').textContent = e.nome;
+  carregarInscricoesEsc(e);
   $('#es-cat').value = e.categoria; $('#es-cat-ad').value = e.categoria_adulta || ''; $('#es-un').value = e.unidade_id;
   $('#es-nome-in').value = e.nome; $('#es-sexo').value = e.sexo; $('#es-nasc').value = e.nascimento; $('#es-codigo').value = e.codigo_ranking ?? '';
   $('#es-email').textContent = '…';
