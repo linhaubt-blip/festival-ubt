@@ -55,6 +55,7 @@ tr.eu td { background: rgba(240, 153, 23, .18); font-weight: 700; }
 nav.inferior { position: sticky; bottom: 0; display: flex; background: var(--fundo-2); border-top: 1px solid #484d55; }
 nav.inferior button { margin: 0; border-radius: 0; background: none; color: var(--texto-2); font-size: 15px; padding: 12px 4px; }
 nav.inferior button.ativa { color: var(--laranja); }
+nav.inferior a.botao { margin: 0; border-radius: 0; background: none; color: var(--texto-2); font-size: 15px; padding: 12px 4px; display: flex; align-items: center; justify-content: center; }
 .tv table { font-size: 26px; } .tv td { padding: 10px; }
 @media print { body { background: #fff; color: #000; } header, nav, .nao-imprimir { display: none !important; } }
 a.nome { color: var(--texto); text-decoration: underline dotted #888; }
