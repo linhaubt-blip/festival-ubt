@@ -71,7 +71,10 @@ begin
       end loop;
       usados := usados || nome;
       uid := gen_random_uuid();
-      sx := case when random() < 0.45 then 'F' else 'M' end;
+      perform random();  -- mantém a sequência do sorteio
+      sx := case when split_part(nome, ' ', 1) in ('Ana','Carla','Eduarda','Gabriela','Isabela','Karina','Mariana',
+              'Olivia','Rafaela','Tatiana','Yasmin','Beatriz','Daniela','Fernanda','Helena','Júlia','Laura','Natália',
+              'Paula','Sofia','Valentina','Alice','Lívia') then 'F' else 'M' end;
       insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
                               raw_app_meta_data, raw_user_meta_data, created_at, updated_at,
                               confirmation_token, recovery_token, email_change_token_new, email_change)
