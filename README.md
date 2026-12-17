@@ -111,3 +111,7 @@ Unidades cadastradas: `B` = UBT Brasília, `C` = UBT Curitiba.
 - Comecei ontem, Já sou da galera e Sapatilha de ouro têm ranking Masculino e Feminino separados (posição, pontos de colocação e geral). Semente e Broto seguem únicos.
 - As views ranking_etapa e ranking_geral ganharam a coluna `divisao` ('M', 'F' ou 'U'). O site filtra por categoria + divisão (RANKINGS em common.js).
 - Equipes não mudam: continuam somando todos os integrantes com o handicap.
+
+## X melhores boulders (011_melhores_boulders.sql)
+- Admin > Etapas > "Boulders que contam": vazio = valem todos; um número X = só os X boulders de maior pontuação de cada escalador entram no total e nos desempates daquela etapa.
+- No app, os boulders fora dos X melhores aparecem riscados em "Minhas pontuações".

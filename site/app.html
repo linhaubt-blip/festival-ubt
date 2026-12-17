@@ -219,7 +219,7 @@ async function carregarMinhas() {
     <tr>
       <td>${esc(l.boulders.codigo)}<br><span class="muted">${corChip(l.boulders.cor)}</span></td>
       <td>${RESULTADOS[l.resultado]}${l.resultado === 'parcial' ? `<br><span class="muted">${l.agarras} de ${l.boulders.movimentos} agarras</span>` : ''}</td>
-      <td class="num">${pts(l.pontos)}</td>
+      <td class="num">${l.foraDosMelhores ? `<span class="muted" title="Fora dos melhores boulders da etapa"><s>${pts(l.pontos)}</s></span>` : pts(l.pontos)}</td>
       <td>${l.aberta ? `<button class="pequeno secundario" data-editar="${esc(l.boulders.codigo)}">Editar</button>
           <button class="pequeno secundario" data-apagar="${l.id}" data-cod="${esc(l.boulders.codigo)}">Apagar</button>` : '<span class="muted">fechado</span>'}</td>
     </tr>`;
@@ -229,10 +229,14 @@ async function carregarMinhas() {
     const ls = lanc.filter(l => l.boulders.etapa_id === e.id).sort((a, b) => a.boulders.codigo.localeCompare(b.boulders.codigo));
     if (!ls.length && !aberta(e)) continue;
     const ab = aberta(e); ls.forEach(l => l.aberta = ab);
-    const tot = ls.filter(conta).reduce((s, l) => s + Number(l.pontos), 0);
+    // etapa com "X melhores": só os X boulders de maior pontuação contam
+    const validos = ls.filter(conta).sort((a, b) => b.pontos - a.pontos);
+    const contam = e.melhores ? validos.slice(0, e.melhores) : validos;
+    ls.forEach(l => l.foraDosMelhores = e.melhores && conta(l) && !contam.includes(l));
+    const tot = contam.reduce((s, l) => s + Number(l.pontos), 0);
     const me = (minhasEtapas || []).find(m => m.etapa_id === e.id);
     html += `<tr><td colspan="4" style="padding-top:16px"><strong style="color:var(--laranja)">${esc(e.nome)}</strong>
-      <span class="muted"> · ${pts(tot)} pontos${me ? ` · ${me.posicao}º lugar · ${me.pontos_ranking} pts de ranking` : ''}${ab ? ` · aberta até ${new Date(new Date(e.fim).getTime() + 15 * 60000).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : ''}</span></td></tr>`
+      <span class="muted"> · ${pts(tot)} pontos${e.melhores ? ` (contam os ${e.melhores} melhores)` : ''}${me ? ` · ${me.posicao}º lugar · ${me.pontos_ranking} pts de ranking` : ''}${ab ? ` · aberta até ${new Date(new Date(e.fim).getTime() + 15 * 60000).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : ''}</span></td></tr>`
       + (ls.map(linha).join('') || '<tr><td colspan="4" class="muted">Nenhum boulder lançado nesta etapa.</td></tr>');
   }
   $('#m-lista').innerHTML = html || '<tr><td colspan="4" class="muted">Nenhum boulder lançado ainda.</td></tr>';

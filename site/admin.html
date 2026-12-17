@@ -51,7 +51,7 @@
         <div><label>Fim</label><input id="et-fim" type="datetime-local" required></div>
         <div><button type="submit">Adicionar</button></div>
       </form>
-      <table><thead><tr><th>Nome</th><th>Início</th><th>Fim</th><th>Situação</th><th>Conta para o ranking geral</th><th>Exige inscrição</th><th>Vagas</th><th>Inscritos</th><th></th></tr></thead><tbody id="et-lista"></tbody></table>
+      <table><thead><tr><th>Nome</th><th>Início</th><th>Fim</th><th>Situação</th><th>Conta para o ranking geral</th><th>Exige inscrição</th><th>Vagas</th><th title="Vazio = valem todos os boulders">Boulders que contam</th><th>Inscritos</th><th></th></tr></thead><tbody id="et-lista"></tbody></table>
       <div id="insc-box" hidden>
         <h3 id="insc-titulo"></h3>
         <button class="secundario" id="insc-csv" style="width:auto">Exportar inscritos (CSV)</button>
@@ -170,16 +170,18 @@ async function carregarEtapas() {
       <td><input type="checkbox" data-geral="${e.id}" ${e.conta_geral ? 'checked' : ''} style="width:22px;height:22px"></td>
       <td><input type="checkbox" data-exige="${e.id}" ${e.exige_inscricao ? 'checked' : ''} style="width:22px;height:22px"></td>
       <td><input type="number" min="1" placeholder="sem limite" value="${e.vagas ?? ''}" data-vagas="${e.id}" style="width:110px"></td>
+      <td><input type="number" min="1" placeholder="todos" value="${e.melhores ?? ''}" data-melhores="${e.id}" style="width:110px"></td>
       <td class="num">${e.inscricoes[0].count} <button class="pequeno secundario" data-ver-insc="${e.id}" data-nome="${esc(e.nome)}">Ver</button></td>
       <td><button class="pequeno secundario" data-fechar="${e.id}">Encerrar agora</button> <button class="pequeno secundario" data-apagar-et="${e.id}">Apagar</button></td></tr>`;
-  }).join('') || '<tr><td colspan="9" class="muted">Nenhuma etapa.</td></tr>';
+  }).join('') || '<tr><td colspan="10" class="muted">Nenhuma etapa.</td></tr>';
 }
 $('#et-lista').onchange = async ev => {
-  const { geral, exige, vagas } = ev.target.dataset;
+  const { geral, exige, vagas, melhores } = ev.target.dataset;
   let mud, msg;
   if (geral) { mud = { id: geral, v: { conta_geral: ev.target.checked } }; msg = ev.target.checked ? 'A etapa agora conta para o ranking geral.' : 'A etapa não conta mais para o ranking geral.'; }
   else if (exige) { mud = { id: exige, v: { exige_inscricao: ev.target.checked } }; msg = ev.target.checked ? 'Só inscritos podem lançar nesta etapa.' : 'Qualquer escalador da unidade pode lançar nesta etapa.'; }
   else if (vagas) { mud = { id: vagas, v: { vagas: ev.target.value ? Number(ev.target.value) : null } }; msg = 'Vagas atualizadas.'; }
+  else if (melhores) { const x = ev.target.value ? Number(ev.target.value) : null; mud = { id: melhores, v: { melhores: x } }; msg = x ? `Agora contam só os ${x} melhores boulders de cada escalador nesta etapa.` : 'Agora valem todos os boulders nesta etapa.'; }
   else return;
   const { error } = await sb.from('etapas').update(mud.v).eq('id', mud.id);
   if (error) { erro(error); return carregarEtapas(); }
