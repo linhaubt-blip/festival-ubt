@@ -102,3 +102,7 @@ Unidades cadastradas: `B` = UBT Brasília, `C` = UBT Curitiba.
 ## Ranking público e TV
 - Ranking sem login: https://festival-ubt.netlify.app/ranking (botão também na tela de login).
 - Apresentação para TV: https://festival-ubt.netlify.app/tv. Escolha a unidade e clique em Começar: mostra uma categoria por vez, rola devagar até o fim e passa para a próxima, em loop. O endereço fica salvo com as opções; recarregar a página recomeça sozinho.
+
+## Estatísticas dos boulders (009_estatisticas_boulders.sql)
+- Ranking > aba **Boulders**: TOPs, TOP na 1ª, TOP na 2ª e sem TOP de cada boulder (da etapa escolhida, ou de todas em "Ranking geral"). Público.
+- Tocar no código mostra quem lançou (só para quem está logado).

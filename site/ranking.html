@@ -31,7 +31,7 @@ const qs = new URLSearchParams(location.search);
 if (qs.get('tv')) document.body.classList.add('tv');
 let unidade = qs.get('unidade'), etapa = qs.get('etapa'), aba = qs.get('categoria') || 'comecei_ontem';
 let euId = null, logado = false, aberto = null, unidadesCache = [], etapasCache = [], timer;
-const ABAS = { ...CATEGORIAS, equipes: 'Equipes' };
+const ABAS = { ...CATEGORIAS, equipes: 'Equipes', boulders: 'Boulders' };
 
 function urlAtual() {
   history.replaceState(null, '', `?unidade=${unidade}&etapa=${etapa}&categoria=${aba}${qs.get('tv') ? '&tv=1' : ''}`);
@@ -43,7 +43,9 @@ function desenharAbas() {
   $('#etapas').innerHTML = (et.length ? [`<button data-e="geral" class="${etapa === 'geral' ? 'ativa' : ''}">Ranking geral</button>`] : [])
     .concat(et.map(e => `<button data-e="${e.id}" class="${String(e.id) === etapa ? 'ativa' : ''}">${esc(e.nome)}${e.conta_geral ? '' : ' <small>(fora do geral)</small>'}</button>`)).join('');
   $('#categorias').innerHTML = Object.entries(ABAS).map(([k, v]) => `<button data-c="${k}" class="${k === aba ? 'ativa' : ''}">${v}</button>`).join('');
-  $('#explica').textContent = etapa === 'geral'
+  $('#explica').textContent = aba === 'boulders'
+    ? `Quantos escaladores fizeram cada boulder${etapa === 'geral' ? ' em todas as etapas' : ' nesta etapa'}. Toque no código para ver quem lançou.`
+    : etapa === 'geral'
     ? (aba === 'equipes' ? 'Soma da pontuação das equipes em todas as etapas.' : 'Soma dos pontos de ranking de cada etapa (1º = 40, 2º = 37 …). Empate: soma das pontuações das etapas.')
     : (aba === 'equipes' ? 'Pontuação das equipes nesta etapa, com handicap.' : 'Pontuação nos boulders desta etapa e os pontos de ranking que a colocação vale.');
 }
@@ -70,7 +72,19 @@ const vazio = n => `<tr><td colspan="${n}" class="muted">Ninguém aqui ainda.</t
 
 async function carregar() {
   const geral = etapa === 'geral';
-  if (aba === 'equipes') {
+  if (aba === 'boulders') {
+    const { data, error } = await sb.rpc('estatisticas_boulders', { p_unidade: unidade, p_etapa: geral ? null : Number(etapa) });
+    if (error) { $('#lista').innerHTML = `<tr><td class="muted">${esc(msgErro(error))}</td></tr>`; return; }
+    const pc = (n, t) => t ? ` <span class="muted">${Math.round(100 * n / t)}%</span>` : '';
+    $('#cab').innerHTML = `<tr><th>Boulder</th>${geral ? '<th>Etapa</th>' : ''}<th class="num">Pontos</th><th class="num">TOPs</th><th class="num">TOP na 1ª</th><th class="num">TOP na 2ª</th><th class="num">Sem TOP</th><th class="num">Total</th></tr>`;
+    $('#lista').innerHTML = data.map(b => `<tr${b.ativo ? '' : ' class="muted"'}>
+      <td><a href="#" class="nome" data-bou="${b.id}">${esc(b.codigo)}</a> <span class="muted">${corChip(b.cor)}${b.tipo !== 'normal' ? ' · ' + TIPOS[b.tipo] : ''}</span></td>
+      ${geral ? `<td>${esc(b.etapa || '')}</td>` : ''}
+      <td class="num">${pts(b.pontos_top)}</td>
+      <td class="num"><strong>${b.tops}</strong>${pc(b.tops, b.lancamentos)}</td>
+      <td class="num">${b.top1}</td><td class="num">${b.top2}</td><td class="num">${b.sem_top}</td><td class="num">${b.lancamentos}</td></tr>`).join('')
+      || vazio(geral ? 8 : 7);
+  } else if (aba === 'equipes') {
     const q = geral ? sb.from('ranking_equipes').select('*').eq('unidade_id', unidade)
                     : sb.from('ranking_equipes_etapa').select('*').eq('etapa_id', etapa);
     const { data, error } = await q; if (error) return;
@@ -92,6 +106,7 @@ async function carregar() {
     $('#lista').innerHTML = data.map(r => `<tr class="${r.id === euId ? 'eu' : ''}"><td class="num">${r.posicao}</td><td><a href="#" class="nome" data-det="${r.id}">${esc(r.nome)}</a></td><td class="num">${r.tops_1a}</td><td class="num">${r.tops}</td><td class="num">${pts(r.pontos)}</td><td class="num"><strong>${r.pontos_ranking}</strong></td></tr>`).join('') || vazio(6);
   }
   if (aberto && $(`a[data-det="${aberto}"]`)) await mostrarDetalhes(aberto);
+  if (aberto && $(`a[data-bou="${aberto}"]`)) await mostrarBoulder(aberto);
   $('#atualizado').textContent = 'Atualizado às ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
 
@@ -121,11 +136,35 @@ async function mostrarDetalhes(id) {
       <td class="num">${d.correcoes}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Nenhum boulder lançado.</td></tr>'}</tbody>
   </table></td>`;
 }
+// Quem lançou um boulder (só leitura, para quem está logado)
+async function mostrarBoulder(id) {
+  $all('tr.detalhe').forEach(t => t.remove());
+  const link = $(`a[data-bou="${id}"]`); if (!link) return;
+  const tr = document.createElement('tr'); tr.className = 'detalhe';
+  link.closest('tr').after(tr);
+  const cols = link.closest('tr').children.length;
+  if (!logado) {
+    tr.innerHTML = `<td colspan="${cols}" class="muted">Para ver quem lançou cada boulder, <a href="index.html" style="color:var(--laranja)">entre com sua conta</a>.</td>`;
+    return;
+  }
+  const { data, error } = await sb.rpc('escaladores_do_boulder', { p_boulder: Number(id) });
+  if (error) { tr.innerHTML = `<td colspan="${cols}" class="muted">${esc(msgErro(error))}</td>`; return; }
+  const hora = d => new Date(d).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  tr.innerHTML = `<td colspan="${cols}"><table class="sub">
+    <thead><tr><th>Escalador</th><th>Categoria</th><th>Resultado</th><th class="num">Pontos</th><th class="num">Lançado</th></tr></thead>
+    <tbody>${data.map(d => `<tr class="${d.escalador_id === euId ? 'eu' : ''}"><td>${esc(d.nome)}</td><td>${CATEGORIAS[d.categoria]}</td>
+      <td>${RESULTADOS[d.resultado]}${d.resultado === 'parcial' ? ` <span class="muted">(${d.agarras} de ${d.movimentos})</span>` : ''}</td>
+      <td class="num">${pts(d.pontos)}</td><td class="num">${hora(d.lancado_em)}</td></tr>`).join('')
+      || '<tr><td colspan="5" class="muted">Ninguém lançou este boulder ainda.</td></tr>'}</tbody>
+  </table></td>`;
+}
+
 $('#lista').addEventListener('click', ev => {
-  const id = ev.target.closest('a[data-det]')?.dataset.det; if (!id) return;
+  const a = ev.target.closest('a[data-det], a[data-bou]'); if (!a) return;
   ev.preventDefault();
+  const id = a.dataset.det || a.dataset.bou;
   if (aberto === id) { aberto = null; $all('tr.detalhe').forEach(t => t.remove()); return; }
-  aberto = id; mostrarDetalhes(id);
+  aberto = id; a.dataset.det ? mostrarDetalhes(id) : mostrarBoulder(id);
 });
 
 async function iniciar() {
