@@ -23,13 +23,15 @@
   .pontos-cat { display: flex; gap: .6vw; justify-content: flex-end; margin-top: .8vh; }
   .pontos-cat span { width: 1.4vh; height: 1.4vh; border-radius: 50%; background: #5a5f66; }
   .pontos-cat span.ativo { background: var(--laranja); }
+  #cabeca { padding: 0 3vw; background: var(--fundo); }
+  #cabeca table, #rolo table { table-layout: fixed; }
   #janela { flex: 1; overflow: hidden; position: relative; }
   #rolo { position: absolute; left: 0; right: 0; top: 0; padding: 0 3vw 4vh; will-change: transform; transition: opacity .6s; }
   #rolo.some { opacity: 0; }
-  #rolo table { width: 100%; border-collapse: collapse; font-size: 4vh; }
-  #rolo th { position: sticky; top: 0; font-size: 2.4vh; color: var(--texto-2); text-transform: uppercase; letter-spacing: 1px; padding: 2vh 1vw 1vh; text-align: left; border-bottom: 2px solid #555; }
-  #rolo td { padding: 1.3vh 1vw; border-bottom: 1px solid #484d54; }
-  #rolo .num { text-align: right; }
+  #rolo table, #cabeca table { width: 100%; border-collapse: collapse; font-size: 4vh; }
+  #cabeca th { font-size: 2.4vh; color: var(--texto-2); text-transform: uppercase; letter-spacing: 1px; padding: 2vh 1vw 1vh; text-align: left; border-bottom: 2px solid #555; }
+  #rolo td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1.3vh 1vw; border-bottom: 1px solid #484d54; }
+  #rolo .num, #cabeca .num { text-align: right; }
   #rolo tr.p1 td { color: #f5c542; } #rolo tr.p2 td { color: #d6d9dc; } #rolo tr.p3 td { color: #d99a5b; }
   #rolo tr.p1 td:first-child, #rolo tr.p2 td:first-child, #rolo tr.p3 td:first-child { font-weight: 700; }
   #rolo .destaque { font-weight: 700; color: var(--laranja); }
@@ -63,6 +65,7 @@
     <div><div class="ev" id="v-ev"></div><div class="cat" id="v-cat"></div></div>
     <div class="dir"><div class="quadro" id="v-quadro"></div><div class="pontos-cat" id="v-pontos"></div></div>
   </div>
+  <div id="cabeca"></div>
   <div id="janela"><div id="rolo"></div></div>
   <div class="rodape"><span id="v-info"></span><span id="v-hora"></span></div>
 </div>
@@ -136,9 +139,18 @@ async function buscar(quadro, cat) {
            linhas: data.map(r => [r.posicao, r.nome, r.tops_1a, r.tops, pts(r.pontos), r.pontos_ranking]) };
 }
 
+// Larguras fixas: o cabeçalho fica parado fora da área que rola e as colunas continuam alinhadas
+function colunas(t) {
+  const n = t.cab.length, nome = 100 - 8 - (n - 2) * 14;
+  return '<colgroup>' + t.cab.map((_, i) => `<col style="width:${i === 0 ? 8 : i === 1 ? nome : 14}%">`).join('') + '</colgroup>';
+}
+function cabecalho(t) {
+  if (!t.linhas.length) return '';
+  return `<table>${colunas(t)}<thead><tr>${t.cab.map((c, i) => `<th class="${t.num.includes(i) ? 'num' : ''}">${c}</th>`).join('')}</tr></thead></table>`;
+}
 function desenhar(t) {
   if (!t.linhas.length) return '<div class="vazio">Ninguém nesta categoria ainda.</div>';
-  return `<table><thead><tr>${t.cab.map((c, i) => `<th class="${t.num.includes(i) ? 'num' : ''}">${c}</th>`).join('')}</tr></thead><tbody>
+  return `<table>${colunas(t)}<tbody>
     ${t.linhas.map(l => `<tr class="${l[0] <= 3 ? 'p' + l[0] : ''}">${l.map((v, i) =>
       `<td class="${t.num.includes(i) ? 'num' : ''} ${i === t.forte ? 'destaque' : ''}">${esc(String(v))}</td>`).join('')}</tr>`).join('')}
   </tbody></table>`;
@@ -188,6 +200,7 @@ async function comecar() {
     await new Promise(r => setTimeout(r, 600));
     rolo.style.transform = 'translateY(0)';
     rolo.innerHTML = desenhar(tabela);
+    $('#cabeca').innerHTML = cabecalho(tabela);
     $('#v-cat').textContent = cat === 'equipes' ? 'Equipes' : RANKINGS[cat].nome;
     $('#v-quadro').textContent = `${nomeUn} · ${nomeQuadro(quadro)}`;
     $('#v-pontos').innerHTML = cats.map(c => `<span class="${c === cat ? 'ativo' : ''}"></span>`).join('');
@@ -243,6 +256,7 @@ setInterval(() => { $('#v-hora').textContent = new Date().toLocaleTimeString('pt
   preencherQuadros();
   if (qs.get('quadro')) $('#t-quadro').value = qs.get('quadro');
   if (qs.get('vel')) $('#t-vel').value = qs.get('vel');
+  if (!$('#t-vel').value) $('#t-vel').value = '40';
   if (qs.get('equipes')) $('#t-equipes').checked = qs.get('equipes') === '1';
   if (qs.get('vazias')) $('#t-vazias').checked = qs.get('vazias') === '1';
   // Endereço salvo com a unidade: começa sozinho (para tela cheia, clique em "Tela cheia" ou aperte F11)
